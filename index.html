@@ -1327,6 +1327,31 @@ css.textContent=
 '.audg .b{padding:8px 2px;font-size:.85rem}'+
 '.audg .b.has{border-color:var(--a);color:var(--a)}'+
 '.audg .b.has::before{content:"\\25CF  ";font-size:.6rem}';
+css.textContent+=
+'#pls .pl .who>.av:first-child{width:68px!important;height:68px!important;font-size:30px!important}'+
+'.skp{position:sticky;top:12px;border:1px solid var(--l);border-radius:8px;background:var(--s);padding:16px;display:flex;flex-direction:column;gap:12px}'+
+'.skt{display:flex;gap:12px;align-items:center}'+
+'.sk{border:1px solid var(--l);border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:6px}'+
+'.sk.ult{border-color:var(--a)}.sk.off{opacity:.7}'+
+'.sk .skh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.sk .skh b{font-size:1.05rem}.sk .skh span{color:var(--m);font-size:.85rem;white-space:nowrap}'+
+'.sk p{margin:0;line-height:1.35}.sk .why{color:var(--m)}'+
+'@media (min-width:900px){'+
+'body.ingame .app{max-width:min(1560px,calc(100vw - 32px))}'+
+'body.ingame #pls{display:grid!important;grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));gap:14px;align-items:start}'+
+'body.ingame #pls.fan{grid-template-columns:minmax(0,2fr) minmax(340px,1fr)}'+
+'body.ingame #pls.fan.nopanel{grid-template-columns:minmax(0,1fr)}'+
+'body.ingame #pls .pcards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}'+
+'body.ingame #pls .pl{position:relative;grid-template-columns:auto minmax(0,1fr);gap:4px 18px;padding:18px 20px}'+
+'body.ingame #pls .pl .who{display:contents}'+
+'body.ingame #pls .pl .who>.av:first-child{grid-column:1;grid-row:1/span 4;align-self:start;width:116px!important;height:116px!important;font-size:52px!important}'+
+'body.ingame #pls .pl .who>.av:nth-child(2){position:absolute;top:12px;right:12px;width:48px!important;height:48px!important;font-size:28px!important}'+
+'body.ingame #pls .pl .who>div{grid-column:2;grid-row:1;min-width:0;overflow-wrap:anywhere}'+
+'body.ingame #pls .pl .ps{grid-column:2;grid-row:2;text-align:left;font-size:clamp(3.4rem,4.4vw,4.8rem)}'+
+'body.ingame #pls .pl .darts{grid-column:2;grid-row:3}'+
+'body.ingame #pls .pl .rm{grid-column:2;grid-row:4}'+
+'body.ingame #pls.fan .sks{display:none}'+
+'body.ingame #game .grid2{grid-template-columns:repeat(4,1fr)}'+
+'}';
 document.head.appendChild(css);
 
 // =====================================================================
@@ -1415,6 +1440,37 @@ function hintApply(){
 function hintSchedule(ms){clearTimeout(hintDelay);hintDelay=setTimeout(hintApply,ms)}
 
 // =====================================================================
+// 2b. Mise en page PC : joueurs côte à côte, panneau des skills en Fantasy
+// =====================================================================
+var wideMQ=window.matchMedia?window.matchMedia('(min-width:900px)'):{matches:false};
+function skillPanel(){
+  var p=players[cur];if(!p||!p.job||over)return'';
+  var J=JOB[p.job],max=FANTASY.manaMax;
+  var h='<div class="skp"><div class="skt">'+jobIcon(J,56)+'<div><div class="pn" style="color:var(--t)">'+esc(p.name)+'</div><div class="pm">'+esc(J.name)+' · '+esc(J.role)+'</div></div></div>'+
+    '<div class="mana"><span>Mana</span><div class="bar"><i style="width:'+Math.round(p.mana/max*100)+'%"></i></div><b>'+p.mana+'</b>/'+max+'</div>';
+  J.skills.forEach(function(s,k){
+    var why=castBlock(p,k)||(SKILL[s.id].avail?SKILL[s.id].avail(p,s):'');
+    h+='<div class="sk'+(k===2?' ult':'')+(why?' off':'')+'"><div class="skh"><b>'+esc(s.name)+'</b><span>'+s.cost+' mana'+(k===2?' · ultime':'')+'</span></div>'+
+      '<p>'+esc(fmt(s))+'</p>'+(why?'<small class="why">Indisponible : '+esc(why)+'</small>':'')+
+      '<button type="button" class="b'+(why?'':' p')+'" data-sk="'+k+'">Utiliser</button></div>'
+  });
+  return h+'</div>'
+}
+function layoutGame(){
+  var inGame=$('game').classList.contains('on'),wide=inGame&&wideMQ.matches,pls=$('pls');
+  document.body.classList.toggle('ingame',wide);
+  pls.classList.remove('fan','nopanel');pls.style.removeProperty('--cols');
+  if(!wide)return;
+  if(isFantasy()){
+    var cards=[].slice.call(pls.querySelectorAll(':scope > .pl')),wrap=document.createElement('div');
+    wrap.className='pcards';cards.forEach(function(c){wrap.appendChild(c)});pls.appendChild(wrap);
+    var html=skillPanel();pls.classList.add('fan');
+    if(html)pls.insertAdjacentHTML('beforeend',html);else pls.classList.add('nopanel')
+  }else pls.style.setProperty('--cols',Math.max(1,Math.min(players.length,3)))
+}
+if(wideMQ.addEventListener)wideMQ.addEventListener('change',function(){if($('game').classList.contains('on'))upd()});
+
+// =====================================================================
 // 3. Couleurs des joueurs (palette synchronisée avec les LED de la cible)
 // =====================================================================
 var PAL=['#e0483e','#f08a24','#e0c526','#8bd04a','#2fb37a','#33b8c4','#4a90d9','#7c6cf0','#b36ad9','#e060a8'];
@@ -1497,7 +1553,7 @@ $('plist').addEventListener('click',function(e){
 // Hooks sur l'état de la partie
 var _upd=upd;
 upd=function(){
-  _upd.apply(this,arguments);recolor();
+  _upd.apply(this,arguments);layoutGame();recolor();
   if(cur!==lastCur){lastCur=cur;hintSchedule(700)}else if(!hintDelay)hintSchedule(1400)
 };
 var _hit=hit;
@@ -1506,7 +1562,7 @@ hit=function(label,sector){
   hintSchedule(sector===25?2000:1400)   // on laisse finir l'animation du coup avant d'afficher la cible suivante
 };
 var _leave=leave;
-leave=function(){hintClear();lastCur=-1;return _leave.apply(this,arguments)};
+leave=function(){hintClear();lastCur=-1;document.body.classList.remove('ingame');return _leave.apply(this,arguments)};
 var _start=startGame;
 startGame=function(){
   hintClear();lastCur=-1;
