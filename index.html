@@ -786,7 +786,7 @@ function drawNums(k){
   const pool=[];for(let n=1;n<=20;n++)if(!FANTASY.drawExclude.includes(n))pool.push(n);
   const out=[];while(out.length<k&&pool.length)out.push(pool.splice(Math.floor(Math.random()*pool.length),1).at(0));
   out.sort((a,b)=>a-b);drawAnn=drawAnn.concat(out);
-  if(ledOn&&activeService)out.forEach(n=>sendLed(led16(0x03,Array.of(255,170,0),LED_POS[n],0x14,0)));
+  // l'affichage sur la cible est géré par le guide LED (bsh-extras.js) : couleur fixe et persistante
   return out
 }
 
@@ -1454,31 +1454,41 @@ var HINT_LABEL={steady:'fixe (persistant)',long:'fixe (prolongé)',repeat:'clign
 function hintEvery(){return hintMode==='steady'?6000:hintMode==='long'?2500:1400}
 function hintRgb(){var c=hexRgb((profiles[players[cur]&&players[cur].pid]||{}).color);return c&&c[0]>200&&c[1]>200&&c[2]>200?[0,200,255]:[255,255,255]} // blanc, sauf si le joueur a une couleur blanche
 var hintOn=LS('bsh_hint',{on:true}).on,hintTimer=null,hintDelay=null,hintKey='',lastCur=-1;
-function hintTarget(){
-  if(!hintOn||!ledOn||!activeService||!players.length)return null;
-  if(!$('game').classList.contains('on'))return null;
-  if(!isX01()||over||locked||man)return null;
-  var p=players[cur];if(!p)return null;
-  if(p.mods&&p.mods.some(function(x){return x.nums}))return null; // un tirage au sort (Fantasy) est déjà affiché sur la cible
-  var left=(typeof dartLimit==='function'?dartLimit(p):3)-p.darts.length;
-  if(left<=0||p.score>170||p.score<2)return null;
-  if($('dIn').checked&&p.score>=(mode==='501'?501:301))return null;
-  var fin=finish(p.score,Math.min(left,3),$('dOut').checked);
-  return fin&&fin.length?target(fin[0]):null
+// Numéros tirés au sort / maudits / familiers : allumés en continu sur la cible, dans une couleur fixe
+var MK_DRAW=[255,150,0],MK_CURSE=[190,0,255];   // orange = numéro à viser (Archer, Charge, Familier) · violet = numéro maudit (Rage)
+function markerList(){
+  var out=[],seen={},p=players[cur];
+  function add(n,rgb){if(n>=1&&n<=25&&!seen[n]){seen[n]=1;out.push({sector:n,rgb:ledColor(rgb)})}}
+  if(p&&p.mods)p.mods.forEach(function(x){if(x.nums)x.nums.forEach(function(n){add(n,x.k==='curse'?MK_CURSE:MK_DRAW)})});
+  players.forEach(function(q){if(q.familiar)add(q.familiar,MK_DRAW)});
+  return out
 }
-function hintPacket(t){return led16(1,hintRgb(),LED_POS[t.sector],hintMode==='long'?0xFF:0x14,hintMode==='steady'?1:0)}
+function hintTargets(){
+  if(!ledOn||!activeService||!players.length)return[];
+  if(!$('game').classList.contains('on')||over||locked||man)return[];
+  var p=players[cur];if(!p)return[];
+  var res=markerList(),own=!!(p.mods&&p.mods.some(function(x){return x.nums}));
+  if(own||!hintOn||!isX01())return res;   // pendant un tirage, ces numéros remplacent le guide de finish
+  var left=(typeof dartLimit==='function'?dartLimit(p):3)-p.darts.length;
+  if(left<=0||p.score>170||p.score<2)return res;
+  if($('dIn').checked&&p.score>=(mode==='501'?501:301))return res;
+  var fin=finish(p.score,Math.min(left,3),$('dOut').checked),t=fin&&fin.length?target(fin[0]):null;
+  if(t){res=res.filter(function(m){return m.sector!==t.sector});res.push({sector:t.sector,rgb:hintRgb()})}
+  return res
+}
+function hintPacket(t){return led16(1,t.rgb||hintRgb(),LED_POS[t.sector],hintMode==='long'?0xFF:0x14,hintMode==='steady'?1:0)}
 function hintClear(){
   clearInterval(hintTimer);hintTimer=null;clearTimeout(hintDelay);hintDelay=null;
   if(hintKey){hintKey='';if(activeService)ledOff()}
 }
 function hintApply(){
   hintDelay=null;
-  var t=hintTarget();
-  if(!t){hintClear();return}
-  var key=t.sector+'x'+t.mult+'#'+cur;
+  var t=hintTargets();
+  if(!t.length){hintClear();return}
+  var key=t.map(function(m){return m.sector+':'+m.rgb.join(',')}).join('|')+'#'+cur;
   if(key!==hintKey){ledOff();hintKey=key}
-  sendLed(hintPacket(t));
-  if(!hintTimer)hintTimer=setInterval(hintApply,hintEvery()) // renvoie la commande : la case reste allumée jusqu'à ce qu'elle soit touchée
+  t.forEach(function(m){sendLed(hintPacket(m))});
+  if(!hintTimer)hintTimer=setInterval(hintApply,hintEvery()) // renvoie la commande : les cases restent allumées jusqu'à ce qu'elles soient touchées
 }
 function hintSchedule(ms){clearTimeout(hintDelay);hintDelay=setTimeout(hintApply,ms)}
 
@@ -1605,6 +1615,8 @@ hit=function(label,sector){
   _hit.apply(this,arguments);
   hintSchedule(sector===25?2000:1400)   // on laisse finir l'animation du coup avant d'afficher la cible suivante
 };
+var _cast=castSkill;
+castSkill=async function(){var r=await _cast.apply(this,arguments);hintSchedule(300);return r};   // un tirage s'affiche aussitôt sur la cible
 var _leave=leave;
 leave=function(){hintClear();lastCur=-1;document.body.classList.remove('ingame');return _leave.apply(this,arguments)};
 var _start=startGame;
