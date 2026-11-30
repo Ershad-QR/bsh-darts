@@ -1381,7 +1381,9 @@ function target(t){
   return m?{sector:+m[2],mult:m[1]==='T'?3:m[1]==='D'?2:1}:null
 }
 
-var HINT_REFRESH=1400,hintMode=LS('bsh_hint_mode',{m:'repeat'}).m; // repeat : commande renvoyée en boucle (format éprouvé) | steady : allumage persistant (à valider sur la cible)
+var hintMode=LS('bsh_hint_mode2',{m:'steady'}).m; // steady : allumage persistant | long : allumage prolongé renvoyé régulièrement | repeat : clignotement renvoyé en boucle
+var HINT_LABEL={steady:'fixe (persistant)',long:'fixe (prolongé)',repeat:'clignotant'};
+function hintEvery(){return hintMode==='steady'?6000:hintMode==='long'?2500:1400}
 function hintRgb(){var c=hexRgb((profiles[players[cur]&&players[cur].pid]||{}).color);return c&&c[0]>200&&c[1]>200&&c[2]>200?[0,200,255]:[255,255,255]} // blanc, sauf si le joueur a une couleur blanche
 var hintOn=LS('bsh_hint',{on:true}).on,hintTimer=null,hintDelay=null,hintKey='',lastCur=-1;
 function hintTarget(){
@@ -1396,7 +1398,7 @@ function hintTarget(){
   var fin=finish(p.score,Math.min(left,3),$('dOut').checked);
   return fin&&fin.length?target(fin[0]):null
 }
-function hintPacket(t){return led16(1,hintRgb(),LED_POS[t.sector],0x14,hintMode==='steady'?1:0)}
+function hintPacket(t){return led16(1,hintRgb(),LED_POS[t.sector],hintMode==='long'?0xFF:0x14,hintMode==='steady'?1:0)}
 function hintClear(){
   clearInterval(hintTimer);hintTimer=null;clearTimeout(hintDelay);hintDelay=null;
   if(hintKey){hintKey='';if(activeService)ledOff()}
@@ -1408,7 +1410,7 @@ function hintApply(){
   var key=t.sector+'x'+t.mult+'#'+cur;
   if(key!==hintKey){ledOff();hintKey=key}
   sendLed(hintPacket(t));
-  if(!hintTimer)hintTimer=setInterval(hintApply,HINT_REFRESH) // renvoie la commande : la case reste allumée jusqu'à ce qu'elle soit touchée
+  if(!hintTimer)hintTimer=setInterval(hintApply,hintEvery()) // renvoie la commande : la case reste allumée jusqu'à ce qu'elle soit touchée
 }
 function hintSchedule(ms){clearTimeout(hintDelay);hintDelay=setTimeout(hintApply,ms)}
 
@@ -1418,11 +1420,14 @@ function hintSchedule(ms){clearTimeout(hintDelay);hintDelay=setTimeout(hintApply
 var PAL=['#e0483e','#f08a24','#e0c526','#8bd04a','#2fb37a','#33b8c4','#4a90d9','#7c6cf0','#b36ad9','#e060a8'];
 function hexRgb(h){var m=/^#?([0-9a-f]{6})$/i.exec(h||'');if(!m)return null;var n=parseInt(m[1],16);return[n>>16&255,n>>8&255,n&255]}
 function playerCol(p,i){var f=p&&profiles[p.pid];return(f&&f.color)||COL[i%COL.length].c}
-function playerLedRgb(i){
-  var p=players[i],f=p&&profiles[p.pid],r=f&&hexRgb(f.color);
-  return r||COL[i%COL.length].led.map(function(v){return Math.min(255,v*2)})
+// Les LED de la cible rendent mal les couleurs de l'écran : une couleur « rouge écran » (224,72,62) paraît rose.
+// On corrige par un gamma, puis on pousse la composante dominante au maximum pour garder la teinte pure.
+function ledColor(rgb){
+  var g=rgb.map(function(v){return 255*Math.pow(v/255,2)}),m=Math.max.apply(null,g)||1;
+  return g.map(function(v){var o=Math.round(v*255/m);return o<14?0:o})
 }
-window.BSH_playerLedRgb=playerLedRgb;
+function playerLedRgb(i){var p=players[i];return ledColor(hexRgb(playerCol(p,i))||[255,255,255])}
+window.BSH_playerLedRgb=playerLedRgb;window.BSH_ledColor=ledColor;
 // La LED du numéro touché reprend la couleur choisie pour le joueur
 ledHit=function(sector,mult,ton){
   if(!ledOn||!activeService)return;clearTimeout(ledTimer);
@@ -1440,7 +1445,7 @@ function recolor(){
 var colDlg=document.createElement('dialog');colDlg.id='dColor';
 colDlg.innerHTML='<h2>Couleur du joueur</h2><p class="pm" id="colWho"></p><div class="pal" id="pal"></div>'+
  '<label for="colCustom">Autre couleur</label><input type="color" id="colCustom" style="width:100%;height:44px;background:var(--bg);border:1px solid var(--l);border-radius:6px">'+
- '<div class="row" style="margin-top:12px"><button class="b" id="colAuto">Par défaut</button><button class="b" id="colClose">Fermer</button></div>'+
+ '<div class="row" style="margin-top:12px"><button class="b" id="colAuto">Par défaut</button><button class="b p" id="colClose">Terminé</button></div>'+
  '<p class="pm" style="margin-top:8px">Cette couleur est aussi celle de la LED de la cible quand ce joueur touche un numéro. Le blanc est réservé au guide du finish.</p>';
 document.body.appendChild(colDlg);
 var colId='';
@@ -1456,10 +1461,15 @@ function setColor(id,hex){
 var palEl=colDlg.querySelector('#pal');
 PAL.forEach(function(h){
   var b=document.createElement('button');b.type='button';b.style.background=h;b.dataset.c=h;b.setAttribute('aria-label','Couleur '+h);
-  b.onclick=function(){setColor(colId,h);colDlg.close()};palEl.appendChild(b)
+  b.onclick=function(){chooseColor(h)};palEl.appendChild(b)
 });
-colDlg.querySelector('#colCustom').onchange=function(e){setColor(colId,e.target.value);colDlg.close()};
-colDlg.querySelector('#colAuto').onclick=function(){setColor(colId,'');colDlg.close()};
+colDlg.querySelector('#colCustom').onchange=function(e){chooseColor(e.target.value)};
+colDlg.querySelector('#colAuto').onclick=function(){setColor(colId,'');markSel('')};
+function markSel(hex){[].forEach.call(palEl.children,function(b){b.classList.toggle('sel',!!hex&&hex.toLowerCase()===b.dataset.c)})}
+function chooseColor(hex){
+  setColor(colId,hex);markSel(hex);
+  if(activeService){sendRawLed(led16(3,ledColor(hexRgb(hex)),LED_POS[20],0x14,0));toast('Aperçu sur la cible : le 20')}   // aperçu immédiat de la couleur
+}
 colDlg.querySelector('#colClose').onclick=function(){colDlg.close()};
 function openColor(id){
   colId=id;var f=profiles[id];
@@ -1670,7 +1680,10 @@ hitWords=function(label,sector,mult){
   if(isKevin(players[cur]))return'\u0001kevin\u0002Kevin !\u0003';
   return'\u0001'+keyOf(sector,mult,label)+'\u0002'+_hw(label,sector,mult)+'\u0003'
 };
-var _say=say;
+// ElevenLabs lit « vingt » comme « vinnete » : on écrit « vin », qui se prononce comme il faut
+function fixSpeech(t){return typeof t==='string'?t.replace(/vingt/gi,function(m){return m.charAt(0)==='V'?'Vin':'vin'}):t}
+var _say0=say;
+var _say=function(t,test){return _say0.call(this,fixSpeech(t),test)};
 say=async function(t,test){
   if(typeof t==='string'&&t.indexOf('\u0001')>=0){
     var m=/\u0001([^\u0002]*)\u0002([^\u0003]*)\u0003/.exec(t);
@@ -1783,12 +1796,12 @@ var mHT=document.createElement('button');mHT.className='b';mHT.id='mHintTest';mH
 var testLit=false;
 mHT.onclick=function(){
   if(!activeService){toast("Connectez d'abord la cible.");return}
-  if(!testLit){sendRawLed(led16(1,[255,255,255],LED_POS[20],0x14,hintMode==='steady'?1:0));testLit=true;toast('Le 20 doit s\'allumer en blanc (mode '+(hintMode==='steady'?'persistant':'répété')+'). Touchez à nouveau pour éteindre.')}
+  if(!testLit){sendRawLed(hintPacket({sector:20}));testLit=true;toast('Le 20 doit s\'allumer en blanc, mode '+HINT_LABEL[hintMode]+'. Touchez à nouveau pour éteindre.')}
   else{ledOff();testLit=false;toast('Éteint')}
 };
 var mHM=document.createElement('button');mHM.className='b';mHM.id='mHintMode';
-function updHM(){mHM.textContent='Allumage du guide : '+(hintMode==='steady'?'persistant (test)':'répété (sûr)')}
-mHM.onclick=function(){hintMode=hintMode==='steady'?'repeat':'steady';try{localStorage.setItem('bsh_hint_mode',JSON.stringify({m:hintMode}))}catch(e){}updHM();hintKey='';if(hintTimer)hintSchedule(200);toast('Mode : '+(hintMode==='steady'?'persistant':'répété'))};
+function updHM(){mHM.textContent='Allumage du guide : '+HINT_LABEL[hintMode]}
+mHM.onclick=function(){hintMode=hintMode==='steady'?'long':hintMode==='long'?'repeat':'steady';try{localStorage.setItem('bsh_hint_mode2',JSON.stringify({m:hintMode}))}catch(e){}updHM();clearInterval(hintTimer);hintTimer=null;hintKey='';if(testLit){ledOff();testLit=false}hintSchedule(200);toast('Mode : '+HINT_LABEL[hintMode]+'. Testez avec « Tester le guide LED ».')};
 updHM();
 var mGitB=$('mGit'),mLogB=$('mLog');
 optMenu.appendChild(mGitB||document.createDocumentFragment());
