@@ -246,56 +246,81 @@ const FANTASY={
 };
 
 const JOBS=[
- {id:'chevalier',name:'Chevalier',role:'Défense',emoji:'🛡️',skills:[
-  {id:'garde',name:'Garde',cost:2,desc:'Bouclier : bloque le prochain skill qui te vise'},
-  {id:'riposte',name:'Riposte',cost:4,desc:'Bouclier : renvoie le prochain skill à son lanceur'},
-  {id:'rempart',name:'Rempart',cost:7,desc:'Ce tour, un dépassement annule seulement la fléchette fautive ; intouchable jusqu\'à ton prochain tour'}]},
- {id:'magenoir',name:'Mage noir',role:'Attaque',emoji:'🔥',skills:[
-  {id:'brasier',name:'Brasier',cost:2,v:15,desc:'+{v} au score d\'un joueur'},
-  {id:'foudre',name:'Foudre',cost:4,v:30,desc:'+{v} au score d\'un joueur'},
-  {id:'meteore',name:'Météore',cost:7,v:30,v2:15,desc:'+{v} au leader, +{v2} au 2ᵉ et au 3ᵉ'}]},
- {id:'mageblanc',name:'Mage blanc',role:'Soin',emoji:'✨',skills:[
-  {id:'soin',name:'Soin',cost:2,v:15,desc:'−{v} à ton score'},
-  {id:'soinmajeur',name:'Soin majeur',cost:4,v:35,desc:'−{v} à ton score'},
-  {id:'miracle',name:'Miracle',cost:7,v:40,desc:'−{v} à ton score, intouchable jusqu\'à ton prochain tour'}]},
- {id:'voleur',name:'Voleur',role:'Vol',emoji:'🗡️',skills:[
-  {id:'chaparder',name:'Chaparder',cost:1,v:2,desc:'Vole {v} mana à un joueur'},
-  {id:'larcin',name:'Larcin',cost:4,v:20,desc:'−{v} à ton score, +{v} à celui de la cible'},
-  {id:'ombre',name:'Ombre',cost:7,desc:'Copie la meilleure fléchette du joueur précédent et la retire de ton score'}]},
- {id:'archer',name:'Archer',role:'Pari',emoji:'🏹',skills:[
-  {id:'visee',name:'Visée',cost:1,desc:'1 numéro tiré : si ta prochaine fléchette le touche, elle compte double'},
-  {id:'marque',name:'Marque',cost:3,desc:'2 numéros tirés : si ta prochaine fléchette touche l\'un d\'eux, elle compte triple'},
-  {id:'pluie',name:'Pluie de flèches',cost:7,desc:'Un tirage avant chacune de tes fléchettes restantes : chaque numéro touché compte triple'}]},
- {id:'oignon',name:'Chevalier oignon',role:'Retour',emoji:'🧅',skills:[
-  {id:'pelure',name:'Pelure',cost:1,v:25,v2:10,desc:'Pile : −{v} à ton score. Face : +{v2}'},
-  {id:'courage',name:'Courage',cost:3,v:10,v2:30,v3:40,desc:'−{v} par tranche de {v2} points de retard sur le leader (max −{v3})'},
-  {id:'eveil',name:'Éveil',cost:7,v:100,desc:'Avec {v} points de retard sur le leader : tes 2 prochaines fléchettes comptent triple'}]},
- {id:'berserker',name:'Berserker',role:'Risque',emoji:'🪓',skills:[
+ {id:'chevalier',name:'Chevalier',role:'Défense',emoji:'🛡️',
+  passive:{id:'armure',name:'Armure',v:10,desc:'Les skills adverses t\'ajoutent {v} points de moins'},
+  skills:[
+  {id:'garde',name:'Garde',cost:2,v:6,desc:'Bouclier : bloque le prochain skill qui te vise ; −{v} à ton score'},
+  {id:'riposte',name:'Riposte',cost:4,v:10,desc:'Bouclier : renvoie le prochain skill à son lanceur ; −{v} à ton score'},
+  {id:'rempart',name:'Rempart',cost:5,v:18,desc:'−{v} à ton score ; ce tour, un dépassement annule seulement la fléchette fautive ; intouchable jusqu\'à ton prochain tour'}]},
+ {id:'magenoir',name:'Mage noir',role:'Attaque',emoji:'🔥',
+  passive:{id:'pyro',name:'Pyromane',v:7,desc:'Tes skills offensifs infligent {v} points de plus'},
+  skills:[
+  {id:'brasier',name:'Brasier',cost:2,v:18,v2:5,desc:'+{v} au score d\'un joueur ; −{v2} à ton score'},
+  {id:'foudre',name:'Foudre',cost:4,v:30,v2:10,desc:'+{v} au score d\'un joueur ; −{v2} à ton score'},
+  {id:'meteore',name:'Météore',cost:5,v:30,v2:15,v3:20,desc:'+{v} au leader, +{v2} au 2ᵉ et au 3ᵉ ; −{v3} à ton score'}]},
+ {id:'mageblanc',name:'Mage blanc',role:'Soin',emoji:'✨',
+  passive:{id:'benediction',name:'Bénédiction',v:3,desc:'−{v} à ton score à la fin de chaque volée'},
+  skills:[
+  {id:'soin',name:'Soin',cost:2,v:7,desc:'−{v} à ton score'},
+  {id:'soinmajeur',name:'Soin majeur',cost:4,v:17,desc:'−{v} à ton score'},
+  {id:'miracle',name:'Miracle',cost:5,v:22,desc:'−{v} à ton score, intouchable jusqu\'à ton prochain tour'}]},
+ {id:'voleur',name:'Voleur',role:'Vol',emoji:'🗡️',
+  passive:{id:'pickpocket',name:'Doigts de fée',v:1,desc:'Chaque skill qui touche un joueur lui vole aussi {v} mana'},
+  skills:[
+  {id:'chaparder',name:'Chaparder',cost:1,v:1,desc:'Vole {v} mana à un joueur'},
+  {id:'larcin',name:'Larcin',cost:4,v:12,desc:'−{v} à ton score, +{v} à celui de la cible'},
+  {id:'ombre',name:'Ombre',cost:5,desc:'Copie la meilleure fléchette du joueur précédent et la retire de ton score'}]},
+ {id:'archer',name:'Archer',role:'Pari',emoji:'🏹',
+  passive:{id:'lynx',name:'Œil de lynx',v:1,desc:'Chaque numéro tiré que tu touches te rend {v} mana'},
+  skills:[
+  {id:'visee',name:'Visée',cost:1,v:3,v2:16,desc:'1 numéro tiré : si ta prochaine fléchette le touche, elle compte triple et −{v2}'},
+  {id:'marque',name:'Marque',cost:2,v:3,v2:24,desc:'2 numéros tirés : si ta prochaine fléchette touche l\'un d\'eux, elle compte triple et −{v2}'},
+  {id:'pluie',name:'Pluie de flèches',cost:4,v:3,v2:28,desc:'Un tirage avant chacune de tes fléchettes restantes : chaque numéro touché compte triple et −{v2}'}]},
+ {id:'oignon',name:'Chevalier oignon',role:'Retour',emoji:'🧅',
+  passive:{id:'souffle',name:'Second souffle',v:10,v2:4,desc:'En fin de volée, −1 par tranche de {v} points de retard sur le leader (max −{v2})'},
+  skills:[
+  {id:'pelure',name:'Pelure',cost:1,v:13,v2:10,desc:'Pile : −{v} à ton score. Face : +{v2}'},
+  {id:'courage',name:'Courage',cost:3,v:10,v2:30,v3:22,desc:'−{v} par tranche de {v2} points de retard sur le leader (max −{v3})'},
+  {id:'eveil',name:'Éveil',cost:5,v:80,desc:'Avec {v} points de retard sur le leader : tes 2 prochaines fléchettes comptent triple'}]},
+ {id:'berserker',name:'Berserker',role:'Risque',emoji:'🪓',
+  passive:{id:'frenesie',name:'Frénésie',v:12,desc:'Chaque triple te retire {v} points de plus'},
+  skills:[
   {id:'rage',name:'Rage',cost:1,v:15,desc:'Ta prochaine fléchette compte double ; 3 numéros maudits tirés : si elle en touche un, +{v}'},
-  {id:'charge',name:'Charge',cost:3,v:25,v2:15,desc:'1 numéro tiré : −{v} si une de tes fléchettes restantes le touche, sinon +{v2}'},
-  {id:'furie',name:'Furie',cost:7,v:40,desc:'Tes 2 prochaines fléchettes comptent double ; si tu dépasses ce tour, +{v}'}]},
- {id:'barde',name:'Barde',role:'Mana',emoji:'🎵',skills:[
-  {id:'chant',name:'Chant',cost:2,desc:'Ta prochaine fléchette rend autant de mana que son multiplicateur (1, 2 ou 3)'},
-  {id:'requiem',name:'Requiem',cost:3,v:3,v2:1,desc:'Le leader perd {v} mana, tu en gagnes {v2}'},
-  {id:'opera',name:'Opéra',cost:7,v:60,desc:'Échange ton score avec le joueur juste devant toi (écart de {v} maximum)'}]},
- {id:'invocateur',name:'Invocateur',role:'Investissement',emoji:'🐉',skills:[
+  {id:'charge',name:'Charge',cost:3,v:32,v2:10,desc:'1 numéro tiré : −{v} si une de tes fléchettes restantes le touche, sinon +{v2}'},
+  {id:'furie',name:'Furie',cost:5,v:40,desc:'Tes 2 prochaines fléchettes comptent double ; si tu dépasses ce tour, +{v}'}]},
+ {id:'barde',name:'Barde',role:'Mana',emoji:'🎵',
+  passive:{id:'harmonie',name:'Harmonie',v:1,desc:'+{v} mana de plus à la fin de chaque volée'},
+  skills:[
+  {id:'chant',name:'Chant',cost:2,v:6,desc:'Ta prochaine fléchette rend autant de mana que son multiplicateur (1, 2 ou 3) ; −{v} à ton score'},
+  {id:'requiem',name:'Requiem',cost:3,v:3,v2:2,v3:5,desc:'Le leader perd {v} mana, tu en gagnes {v2} ; −{v3} à ton score'},
+  {id:'opera',name:'Opéra',cost:5,v:80,desc:'Échange ton score avec le joueur juste devant toi (écart de {v} maximum)'}]},
+ {id:'invocateur',name:'Invocateur',role:'Investissement',emoji:'🐉',
+  passive:{id:'pacte',name:'Pacte',v:1,desc:'+{v} mana chaque fois qu\'un adversaire dépasse'},
+  skills:[
   {id:'familier',name:'Familier',cost:2,desc:'Choisis un numéro : +1 mana à chaque tour de table où quelqu\'un le touche'},
-  {id:'golem',name:'Golem',cost:4,v:15,desc:'−{v} à ton score et un bouclier qui bloque le prochain skill'},
-  {id:'dragon',name:'Dragon',cost:7,v:40,v2:20,desc:'−{v} à ton score et +{v2} à celui du leader'}]},
- {id:'moine',name:'Moine',role:'Combo',emoji:'👊',skills:[
-  {id:'concentration',name:'Concentration',cost:1,v:10,desc:'−{v} si ta prochaine fléchette touche un numéro pas encore touché dans la volée'},
-  {id:'enchainement',name:'Enchaînement',cost:3,v:10,desc:'−{v} pour chaque fléchette restante sur un nouveau numéro de la volée'},
-  {id:'centpoings',name:'Cent poings',cost:7,v:20,desc:'Avant ta 1ʳᵉ fléchette : −{v} par fléchette si les 3 touchent 3 numéros différents'}]},
- {id:'lancier',name:'Lancier',role:'Perce-défense',emoji:'🔱',skills:[
-  {id:'javelot',name:'Javelot',cost:2,v:10,v2:5,desc:'+{v} au leader, +{v2} au 2ᵉ'},
-  {id:'perforation',name:'Perforation',cost:4,v:25,desc:'+{v} à un joueur, même protégé par un bouclier'},
-  {id:'saut',name:'Saut céleste',cost:7,desc:'Ta prochaine fléchette compte triple, intouchable jusqu\'à ton prochain tour'}]},
- {id:'chrono',name:'Chronomancien',role:'Temps',emoji:'⏳',skills:[
-  {id:'retour',name:'Retour',cost:2,desc:'Annule ta dernière fléchette : tu la relances'},
-  {id:'hate',name:'Hâte',cost:4,desc:'Une fléchette de plus dans cette volée'},
-  {id:'arret',name:'Arrêt du temps',cost:7,v:60,desc:'Une volée bonus après celle-ci, plafonnée à {v} points'}]}
+  {id:'golem',name:'Golem',cost:4,v:24,desc:'−{v} à ton score et un bouclier qui bloque le prochain skill'},
+  {id:'dragon',name:'Dragon',cost:5,v:50,v2:12,desc:'−{v} à ton score et +{v2} à celui du leader'}]},
+ {id:'moine',name:'Moine',role:'Combo',emoji:'👊',
+  passive:{id:'ki',name:'Ki',v:1,v2:8,desc:'Si tes 3 fléchettes touchent 3 numéros différents : +{v} mana et −{v2} à ton score'},
+  skills:[
+  {id:'concentration',name:'Concentration',cost:1,v:7,desc:'−{v} si ta prochaine fléchette touche un numéro pas encore touché dans la volée'},
+  {id:'enchainement',name:'Enchaînement',cost:3,v:9,desc:'−{v} pour chaque fléchette restante sur un nouveau numéro de la volée'},
+  {id:'centpoings',name:'Cent poings',cost:5,v:18,desc:'Avant ta 1ʳᵉ fléchette : −{v} par fléchette si les 3 touchent 3 numéros différents'}]},
+ {id:'lancier',name:'Lancier',role:'Perce-défense',emoji:'🔱',
+  passive:{id:'estoc',name:'Estoc',v:14,desc:'Ta première fléchette de chaque volée rapporte {v} points de plus'},
+  skills:[
+  {id:'javelot',name:'Javelot',cost:2,v:16,v2:8,desc:'+{v} au leader, +{v2} au 2ᵉ'},
+  {id:'perforation',name:'Perforation',cost:4,v:32,desc:'+{v} à un joueur, même protégé par un bouclier'},
+  {id:'saut',name:'Saut céleste',cost:5,desc:'Ta prochaine fléchette compte triple, intouchable jusqu\'à ton prochain tour'}]},
+ {id:'chrono',name:'Chronomancien',role:'Temps',emoji:'⏳',
+  passive:{id:'anticipation',name:'Anticipation',v:3,desc:'Tu gagnes {v} mana chaque fois que tu dépasses'},
+  skills:[
+  {id:'retour',name:'Retour',cost:1,desc:'Annule ta dernière fléchette : tu la relances'},
+  {id:'hate',name:'Hâte',cost:2,desc:'Une fléchette de plus dans cette volée'},
+  {id:'arret',name:'Arrêt du temps',cost:5,v:65,desc:'Une volée bonus après celle-ci, plafonnée à {v} points'}]}
 ];
 const JOB=Object.fromEntries(JOBS.map(j=>[j.id,j]));
+const pas=(p,id)=>{const q=p&&p.job&&JOB[p.job]&&JOB[p.job].passive;return q&&q.id===id?q:null};
 const fmt=s=>s.desc.replace(/\{v\}/g,s.v).replace(/\{v2\}/g,s.v2).replace(/\{v3\}/g,s.v3);
 
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -742,7 +767,7 @@ const dartsLeft=p=>dartLimit(p)-p.darts.length;
 const sg=n=>(n>0?'+':n<0?'−':'±')+Math.abs(n);
 let lastVolley=null,drawAnn=[];
 
-function resetVolley(p){p.darts=[];p.turn=0;p.vol=[];p.mods=[];p.cast=false;p.extra=0;p.rempart=false;p.furie=0;p.capLeft=null}
+function resetVolley(p){p.busted=false;p.darts=[];p.turn=0;p.vol=[];p.mods=[];p.cast=false;p.extra=0;p.rempart=false;p.furie=0;p.capLeft=null}
 function gainMana(p,n){p.mana=Math.max(0,Math.min(FANTASY.manaMax,p.mana+n))}
 // d>0 : pénalité (le score remonte, jamais au-dessus de 301) ; d<0 : bonus (jamais sous FANTASY.minScore)
 function addScore(p,d){
@@ -771,7 +796,14 @@ function strike(a,v,fx,txt,pierce){
   v.targeted=true;
   if(!pierce&&v.shield==='block'){v.shield=null;return v.name+' bloque avec son bouclier'}
   if(!pierce&&v.shield==='reflect'){v.shield=null;fx(v,a);return v.name+' renvoie le sort sur '+a.name}
-  fx(a,v);return v.name+' '+txt
+  const b=v.score;fx(a,v);
+  const notes=[];let up=v.score-b;
+  if(up>0){
+    const py=pas(a,'pyro');if(py){const r=addScore(v,py.v);if(r){up+=r;notes.push('pyromane +'+r)}}
+    const ar=pas(v,'armure');if(ar){const red=Math.min(ar.v,up);v.score-=red;v.ts-=red;notes.push('armure −'+red)}
+  }
+  const pp=pas(a,'pickpocket');if(pp&&v.mana>0){const t=Math.min(pp.v,v.mana);v.mana-=t;gainMana(a,t);notes.push('vole '+t+' mana')}
+  return v.name+' '+txt+(notes.length?' ('+notes.join(', ')+')':'')
 }
 
 const needDart=p=>dartsLeft(p)>0?'':'plus de fléchette dans cette volée';
@@ -783,21 +815,21 @@ const pickTarget=pierce=>(p,s)=>choose(s.name+' : choisir une cible',fmt(s),play
 const hitAll=(p,list)=>list.filter(x=>x.at(0)).map(([v,n])=>strike(p,v,(a,b)=>addScore(b,n),'+'+n)).join(' · ');
 
 const SKILL={
-  garde:{run:p=>{p.shield='block';return'bouclier levé'}},
-  riposte:{run:p=>{p.shield='reflect';return'bouclier miroir'}},
-  rempart:{run:p=>{p.rempart=true;p.immune=true;return'dépassement protégé, intouchable'}},
-  brasier:{pick:pickTarget(),avail:hasTarget(),run:(p,i,s)=>strike(p,players[i],(a,b)=>addScore(b,s.v),'+'+s.v)},
-  foudre:{pick:pickTarget(),avail:hasTarget(),run:(p,i,s)=>strike(p,players[i],(a,b)=>addScore(b,s.v),'+'+s.v)},
-  meteore:{avail:needLeader,run:(p,_,s)=>{const r=rankOthers(p);return hitAll(p,[[r.at(0),s.v],[r.at(1),s.v2],[r.at(2),s.v2]])}},
+  garde:{run:(p,_,s)=>{p.shield='block';return'bouclier levé, '+sg(addScore(p,-s.v))}},
+  riposte:{run:(p,_,s)=>{p.shield='reflect';return'bouclier miroir, '+sg(addScore(p,-s.v))}},
+  rempart:{run:(p,_,s)=>{p.rempart=true;p.immune=true;return'dépassement protégé, intouchable, '+sg(addScore(p,-s.v))}},
+  brasier:{pick:pickTarget(),avail:hasTarget(),run:(p,i,s)=>strike(p,players[i],(a,b)=>{addScore(b,s.v);addScore(a,-s.v2)},'+'+s.v+', '+p.name+' −'+s.v2)},
+  foudre:{pick:pickTarget(),avail:hasTarget(),run:(p,i,s)=>strike(p,players[i],(a,b)=>{addScore(b,s.v);addScore(a,-s.v2)},'+'+s.v+', '+p.name+' −'+s.v2)},
+  meteore:{avail:needLeader,run:(p,_,s)=>{const r=rankOthers(p);return hitAll(p,[[r.at(0),s.v],[r.at(1),s.v2],[r.at(2),s.v2]])+' · toi '+sg(addScore(p,-s.v3))}},
   soin:{run:(p,_,s)=>sg(addScore(p,-s.v))},
   soinmajeur:{run:(p,_,s)=>sg(addScore(p,-s.v))},
   miracle:{run:(p,_,s)=>{p.immune=true;return sg(addScore(p,-s.v))+', intouchable'}},
   chaparder:{pick:pickTarget(),avail:hasTarget(),run:(p,i,s)=>strike(p,players[i],(a,b)=>{const t=Math.min(s.v,b.mana);b.mana-=t;gainMana(a,t)},'perd du mana')},
   larcin:{pick:pickTarget(),avail:hasTarget(),run:(p,i,s)=>strike(p,players[i],(a,b)=>{addScore(a,-s.v);addScore(b,s.v)},'+'+s.v+', '+p.name+' −'+s.v)},
   ombre:{avail:()=>lastVolley&&lastVolley.best?'':'aucune fléchette à copier',run:p=>{const b=lastVolley.best;return'copie '+b.label+' de '+lastVolley.name+' : '+sg(addScore(p,-b.pts))}},
-  visee:{avail:needDart,run:p=>{const n=drawNums(1);p.mods.push({k:'draw',nums:n,mult:2,left:1});return'numéro tiré : '+n.join(', ')}},
-  marque:{avail:needDart,run:p=>{const n=drawNums(2);p.mods.push({k:'draw',nums:n,mult:3,left:1});return'numéros tirés : '+n.join(', ')}},
-  pluie:{avail:needDart,run:p=>{const n=drawNums(1);p.mods.push({k:'draw',nums:n,mult:3,left:dartsLeft(p),redraw:true});return'numéro tiré : '+n.join(', ')}},
+  visee:{avail:needDart,run:(p,_,s)=>{const n=drawNums(1);p.mods.push({k:'draw',nums:n,mult:s.v,bonus:s.v2,left:1});return'numéro tiré : '+n.join(', ')}},
+  marque:{avail:needDart,run:(p,_,s)=>{const n=drawNums(2);p.mods.push({k:'draw',nums:n,mult:s.v,bonus:s.v2,left:1});return'numéros tirés : '+n.join(', ')}},
+  pluie:{avail:needDart,run:(p,_,s)=>{const n=drawNums(1);p.mods.push({k:'draw',nums:n,mult:s.v,bonus:s.v2,left:dartsLeft(p),redraw:true});return'numéro tiré : '+n.join(', ')}},
   pelure:{run:(p,_,s)=>Math.random()<.5?'pile : '+sg(addScore(p,-s.v)):'face : '+sg(addScore(p,s.v2))},
   courage:{avail:(p,s)=>gapToLeader(p)>=s.v2?'':'il faut au moins '+s.v2+' points de retard',
     run:(p,_,s)=>sg(addScore(p,-Math.min(s.v3,s.v*Math.floor(gapToLeader(p)/s.v2))))},
@@ -806,9 +838,9 @@ const SKILL={
   rage:{avail:needDart,run:(p,_,s)=>{const n=drawNums(3);p.mods.push({k:'mult',mult:2,left:1},{k:'curse',nums:n,v:s.v,left:1});return'numéros maudits : '+n.join(', ')}},
   charge:{avail:needDart,run:(p,_,s)=>{const n=drawNums(1);p.mods.push({k:'charge',nums:n,v:s.v,v2:s.v2,left:dartsLeft(p)});return'numéro tiré : '+n.join(', ')}},
   furie:{avail:needDart,run:(p,_,s)=>{p.mods.push({k:'mult',mult:2,left:Math.min(2,dartsLeft(p))});p.furie=s.v;return'fléchettes doubles'}},
-  chant:{avail:needDart,run:p=>{p.mods.push({k:'chant',left:1});return'la prochaine fléchette rend du mana'}},
+  chant:{avail:needDart,run:(p,_,s)=>{p.mods.push({k:'chant',left:1});return'la prochaine fléchette rend du mana, '+sg(addScore(p,-s.v))}},
   requiem:{avail:p=>{const L=leaderOther(p);return!L?'tu es déjà en tête':canTarget(p,L)?'':'le leader est protégé ou déjà visé'},
-    run:(p,_,s)=>strike(p,leaderOther(p),(a,b)=>{b.mana=Math.max(0,b.mana-s.v);gainMana(a,s.v2)},'perd '+s.v+' mana')},
+    run:(p,_,s)=>strike(p,leaderOther(p),(a,b)=>{b.mana=Math.max(0,b.mana-s.v);gainMana(a,s.v2);addScore(a,-s.v3)},'perd '+s.v+' mana')},
   opera:{avail:(p,s)=>{const A=aheadOf(p);return!A?'personne devant toi':p.score-A.score>s.v?'écart supérieur à '+s.v:canTarget(p,A)?'':A.name+' est protégé ou déjà visé'},
     run:p=>strike(p,aheadOf(p),(a,b)=>{const d=b.score-a.score;addScore(a,d);addScore(b,-d)},'échange son score avec '+p.name)},
   familier:{pick:()=>choose('Familier : choisir un numéro','+1 mana à chaque tour de table où quelqu\'un le touche',Array.from({length:20},(_,k)=>({label:String(k+1),value:k+1})),true),
@@ -861,7 +893,9 @@ function fxDart(p,label,sector,mult){
   let m=mult,ann='';const notes=[],post=[];
   const num=sector>=1&&sector<=20,isNew=sector>0&&!p.vol.some(d=>d.s===sector);
   p.mods.forEach(x=>{
-    if(x.k==='draw'){if(num&&x.nums.includes(sector)){if(x.mult>m)m=x.mult;notes.push('tirage réussi')}else notes.push('tirage manqué')}
+    if(x.k==='draw'){if(num&&x.nums.includes(sector)){if(x.mult>m)m=x.mult;notes.push('tirage réussi');
+        const ly=pas(p,'lynx');if(ly){gainMana(p,ly.v);notes.push('œil de lynx +'+ly.v+' mana')}
+        if(x.bonus)post.push(()=>'tir précis '+sg(addScore(p,-x.bonus)))}else notes.push('tirage manqué')}
     else if(x.k==='mult'){if(sector>0&&x.mult>m)m=x.mult}
     else if(x.k==='curse'){if(num&&x.nums.includes(sector))post.push(()=>'numéro maudit '+sg(addScore(p,x.v)))}
     else if(x.k==='chant')post.push(()=>{const g=sector>0?m:0;gainMana(p,g);return'chant +'+g+' mana'});
@@ -883,6 +917,8 @@ function fxDart(p,label,sector,mult){
   const minLeft=$('dOut').checked?2:1;
   if(m>mult&&p.score-sector*m<minLeft){m=mult;notes.push('bonus annulé : un skill ne peut pas finir')}
   let pts=sector*m;
+  if(m>=3&&num){const fr=pas(p,'frenesie');if(fr)post.push(()=>'frénésie '+sg(addScore(p,-fr.v)))}
+  if(!p.darts.length&&sector>0){const es=pas(p,'estoc');if(es){pts+=es.v;notes.push('estoc +'+es.v)}}
   if(p.capLeft!=null){const c=Math.min(pts,p.capLeft);if(c<pts)notes.push('plafond de la volée bonus');pts=c;p.capLeft-=c}
   if(m!==mult)label=(sector===25?'D-BULL':'SDT'.charAt(m-1)+sector)+'★';
   return{label,pts,m,notes,post,ann}
@@ -910,6 +946,7 @@ function fxBlock(p,i,J){
   if(p.bonusPending)ch.push('<span>⏳ Volée bonus à venir</span>');
   if(p.capLeft!=null)ch.push('<span>⏳ Volée bonus : '+p.capLeft+' pts max</span>');
   if(p.ult)ch.push('<span>Ultime utilisé</span>');
+  if(J.passive)ch.unshift('<span class="pas" title="'+esc(fmt(J.passive))+'">◆ '+esc(J.passive.name)+'</span>');
   let h='<div class="fx"><div class="mana"><button class="mb" data-mana="-1" data-i="'+i+'" aria-label="Retirer 1 mana à '+esc(p.name)+'">−</button>'+
     '<span>Mana</span><div class="bar"><i style="width:'+Math.round(p.mana/max*100)+'%"></i></div><b>'+p.mana+'</b>/'+max+
     '<button class="mb" data-mana="1" data-i="'+i+'" aria-label="Ajouter 1 mana à '+esc(p.name)+'">+</button></div>';
@@ -962,7 +999,8 @@ function hit(label,sector,mult){
     else{
       const ns=p.score-pts;p.darts.push(label);p.turn+=pts;p.st.pts+=pts;
       if(ns<0||(ns===1&&$('dOut').checked)||(ns===0&&$('dOut').checked&&!dbl)){
-        bust=true;locked=true;
+        bust=true;locked=true;p.busted=true;
+        if(fan){const an=pas(p,'anticipation');if(an)gainMana(p,an.v);players.forEach(q=>{const pc=pas(q,'pacte');if(pc&&q!==p)gainMana(q,pc.v)})}
         if(fan&&p.rempart){p.turn-=pts;p.st.pts-=pts;notes.push('Rempart : seule cette fléchette est annulée')}
         else{p.st.pts-=p.turn;p.score=p.ts;if(fan&&p.furie)notes.push('Furie '+sg(addScore(p,p.furie)))}
       }
@@ -1044,6 +1082,10 @@ function next(){
   const p=players[cur];
   if(isFantasy()){
     p.mods.forEach(x=>{if(x.k==='charge'){const d=addScore(p,x.v2);log('Charge ratée : '+p.name+' '+sg(d))}});
+    {const bn=pas(p,'benediction');if(bn)addScore(p,-bn.v);
+      const so=pas(p,'souffle');if(so)addScore(p,-Math.min(so.v2,Math.floor(Math.max(0,gapToLeader(p))/so.v)));
+      const ki=pas(p,'ki');if(ki&&!p.busted&&p.vol.length===3&&p.vol.every(d=>d.s>0)&&new Set(p.vol.map(d=>d.s)).size===3){gainMana(p,ki.v);addScore(p,-ki.v2)};
+      const hm=pas(p,'harmonie');if(hm)gainMana(p,hm.v)}
     lastVolley={name:p.name,best:p.vol.filter(d=>d.pts>0).sort((a,b)=>b.pts-a.pts).at(0)||null};
     if(p.bonusPending){ // Arrêt du temps : le même joueur rejoue une volée plafonnée
       p.bonusPending=false;resetVolley(p);p.capLeft=SKILL_VAL('arret');
@@ -1227,6 +1269,7 @@ $('gGo').onclick=()=>{
 function renderJobs(){
   $('jlist').innerHTML=JOBS.map(J=>'<div class="jr" data-job="'+J.id+'"><button type="button" class="avb" data-jicon aria-label="Changer l\'icône : '+esc(J.name)+'">'+jobIcon(J,56)+'</button>'+
     '<div><div style="font-weight:700">'+esc(J.name)+' <span class="pm">· '+esc(J.role)+'</span></div>'+
+    (J.passive?'<div class="pm">◆ <b style="color:var(--t)">'+esc(J.passive.name)+'</b> (passif) : '+esc(fmt(J.passive))+'</div>':'')+
     J.skills.map((s,k)=>'<div class="pm">'+(k===2?'★ ':'• ')+'<b style="color:var(--t)">'+esc(s.name)+'</b> ('+s.cost+' mana) : '+esc(fmt(s))+'</div>').join('')+'</div>'+
     (jobIcons[J.id]&&jobIcons[J.id].icon?'<button class="b s" data-jreset>Par défaut</button>':'<span></span>')+'</div>').join('')
 }
@@ -1301,8 +1344,7 @@ $('bSnd').onclick=()=>{snd=!snd;$('bSnd').textContent='Son : '+(snd?'oui':'non')
 
 ghLabel();pull();pullJobs();log('Application prête');
 </script>
-<script>
-/* BSH Dart Connect : extensions (ordre de passage, finish officiel + guide LED, couleurs des joueurs,
+<script>/* BSH Dart Connect : extensions (ordre de passage, finish officiel + guide LED, couleurs des joueurs,
    sons personnalisés, menu Options). Se charge APRÈS le script principal de index.html :
    balise script src="bsh-extras.js", placée juste avant la fin du body. */
 (function(){
@@ -1333,6 +1375,7 @@ css.textContent+=
 '.skt{display:flex;gap:12px;align-items:center}'+
 '.sk{border:1px solid var(--l);border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:6px}'+
 '.sk.ult{border-color:var(--a)}.sk.off{opacity:.7}'+
+'.sk.pasv{border-style:dashed;background:transparent}.chips .pas{color:var(--a)}'+
 '.sk .skh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.sk .skh b{font-size:1.05rem}.sk .skh span{color:var(--m);font-size:.85rem;white-space:nowrap}'+
 '.sk p{margin:0;line-height:1.35}.sk .why{color:var(--m)}'+
 '@media (min-width:900px){'+
@@ -1448,6 +1491,7 @@ function skillPanel(){
   var J=JOB[p.job],max=FANTASY.manaMax;
   var h='<div class="skp"><div class="skt">'+jobIcon(J,56)+'<div><div class="pn" style="color:var(--t)">'+esc(p.name)+'</div><div class="pm">'+esc(J.name)+' · '+esc(J.role)+'</div></div></div>'+
     '<div class="mana"><span>Mana</span><div class="bar"><i style="width:'+Math.round(p.mana/max*100)+'%"></i></div><b>'+p.mana+'</b>/'+max+'</div>';
+  if(J.passive)h+='<div class="sk pasv"><div class="skh"><b>◆ '+esc(J.passive.name)+'</b><span>passif</span></div><p>'+esc(fmt(J.passive))+'</p></div>';
   J.skills.forEach(function(s,k){
     var why=castBlock(p,k)||(SKILL[s.id].avail?SKILL[s.id].avail(p,s):'');
     h+='<div class="sk'+(k===2?' ult':'')+(why?' off':'')+'"><div class="skh"><b>'+esc(s.name)+'</b><span>'+s.cost+' mana'+(k===2?' · ultime':'')+'</span></div>'+
@@ -1688,6 +1732,20 @@ async function pullAudio(){
     audioIndex=idx;saveAud();return true
   }catch(e){log('Sons GitHub : '+e.message);return false}
 }
+// Remonte le volume de kevin.mp3 (souvent trop faible) : niveau visé = voix normale du jeu, coefficient réglable (localStorage bsh_kevin_boost)
+var KEVIN_TARGET_RMS=0.16;
+function loudNorm(buf){
+  try{
+    var sum=0,n=0,c,i,d;
+    for(c=0;c<buf.numberOfChannels;c++){d=buf.getChannelData(c);for(i=0;i<d.length;i+=4){var v=Math.abs(d[i]);if(v>0.01){sum+=v*v;n++}}}
+    if(!n)return;
+    var rms=Math.sqrt(sum/n),boost=parseFloat(localStorage.getItem('bsh_kevin_boost'))||1;
+    var g=Math.max(1,Math.min(12,KEVIN_TARGET_RMS/rms))*boost;
+    if(g<=1.02)return;
+    for(c=0;c<buf.numberOfChannels;c++){d=buf.getChannelData(c);for(i=0;i<d.length;i++)d[i]*=g}
+    log('kevin.mp3 : volume x'+g.toFixed(1))
+  }catch(e){log('Volume kevin : '+e.message)}
+}
 function padOnly(raw){
   var ctx=getAc(),pre=Math.floor(ctx.sampleRate*0.15),post=Math.floor(ctx.sampleRate*0.05);
   var out=ctx.createBuffer(raw.numberOfChannels,pre+raw.length+post,ctx.sampleRate);
@@ -1707,6 +1765,7 @@ async function getBuf(key){
     if(cache)await cache.put(req,new Response(ab.slice(0)))
   }
   var dec=await getAc().decodeAudioData(ab.slice(0));
+  if(key==='kevin')loudNorm(dec);
   return custBuf[id]=padOnly(dec)
 }
 // Résultat : undefined = son indisponible, false = interrompu par un autre son, true = lu en entier
@@ -1902,10 +1961,9 @@ $('elSave').onclick=function(){if(applyVoiceId())return _esv.apply(this,argument
 
 // Démarrage : liste des sons personnalisés (en arrière-plan)
 setTimeout(function(){pullAudio().then(function(ok){if(ok)prefetchAudio()})},800);
-window.BSH_X={voiceId:function(){return VOICE},pullAudio:pullAudio,keyOf:keyOf,isKevin:isKevin,index:function(){return audioIndex}};
+window.BSH_X={voiceId:function(){return VOICE},pullAudio:pullAudio,keyOf:keyOf,isKevin:isKevin,index:function(){return audioIndex},loudNorm:loudNorm};
 log('Extensions chargées');
 })();
-
 </script>
 </body>
 </html>
