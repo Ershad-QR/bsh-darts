@@ -1710,9 +1710,9 @@ var AUD_KEYS=[],n;
 for(n=1;n<=20;n++)AUD_KEYS.push(String(n));
 for(n=1;n<=20;n++)AUD_KEYS.push('d'+n);
 for(n=1;n<=20;n++)AUD_KEYS.push('t'+n);
-AUD_KEYS.push('bull','dbull','miss','kevin');
+AUD_KEYS.push('bull','dbull','miss','kevin','simple','double','triple','lowton','bust');
 function audLabel(k){
-  return k==='kevin'?'Kevin (1, 5 et 20 dans la même volée)':k==='bull'?'Bull (25)':k==='dbull'?'Double bull (50)':k==='miss'?'Raté':k.charAt(0)==='d'?'Double '+k.slice(1):k.charAt(0)==='t'?'Triple '+k.slice(1):'Simple '+k
+  return k==='simple'?'Tous les simples (par défaut)':k==='double'?'Tous les doubles (par défaut)':k==='triple'?'Tous les triples (par défaut)':k==='lowton'?'Low ton (volée de 100 points ou plus)':k==='bust'?'Dépassement':k==='kevin'?'Kevin (1, 5 et 20 dans la même volée)':k==='bull'?'Bull (25)':k==='dbull'?'Double bull (50)':k==='miss'?'Raté':k.charAt(0)==='d'?'Double '+k.slice(1):k.charAt(0)==='t'?'Triple '+k.slice(1):'Simple '+k
 }
 function keyOf(sector,mult,label){
   if(label==='MISS'||sector===0)return'miss';
@@ -1721,6 +1721,9 @@ function keyOf(sector,mult,label){
 }
 function keyToHit(k){
   if(k==='kevin')return['KEVIN',-1,1];
+  if(k==='simple')return['S5',5,1];
+  if(k==='double')return['D5',5,2];
+  if(k==='triple')return['T5',5,3];
   if(k==='miss')return['MISS',0,1];
   if(k==='bull')return['BULL',25,1];
   if(k==='dbull')return['D-BULL',25,2];
@@ -1803,15 +1806,32 @@ function isKevin(p){
   var s=p.darts.map(dartSector).sort(function(a,b){return a-b});
   return s[0]===1&&s[1]===5&&s[2]===20
 }
+// Son à jouer pour une fléchette : le plus précis d'abord (d20 avant « double »), sinon la voix
+function pickKey(sector,mult,label){
+  var base=keyOf(sector,mult,label),c=[base];
+  if(sector>0&&sector<=20)c.push(mult===3?'triple':mult===2?'double':'simple');
+  for(var i=0;i<c.length;i++)if(audioIndex[c[i]])return c[i];
+  return base
+}
 hitWords=function(label,sector,mult){
-  if(isKevin(players[cur]))return'\u0001kevin\u0002Kevin !\u0003';
-  return'\u0001'+keyOf(sector,mult,label)+'\u0002'+_hw(label,sector,mult)+'\u0003'
+  var p=players[cur];
+  if(isKevin(p))return'\u0001kevin\u0002Kevin !\u0003';
+  if(audioIndex.lowton&&p&&isX01()&&p.darts.length>=3&&p.turn>=100)return'\u0001lowton\u0002Low ton !\u0003';   // volée de 100 points ou plus
+  return'\u0001'+pickKey(sector,mult,label)+'\u0002'+_hw(label,sector,mult)+'\u0003'
+};
+// Les bips de synthèse se taisent quand un fichier personnalisé joue à leur place
+var _sfx=sfx,SFX_KEY={single:'simple',double:'double',triple:'triple',miss:'miss',bull:'bull',dbull:'dbull',lowton:'lowton',highton:'lowton',t180:'lowton',bust:'bust'};
+sfx=function(k,force){
+  var ak=SFX_KEY[k];
+  if(ak&&audioIndex[ak]&&!(ak==='lowton'&&!(isX01())))return;
+  return _sfx.apply(this,arguments)
 };
 // ElevenLabs lit « vingt » comme « vinnete » : on écrit « vin », qui se prononce comme il faut
 function fixSpeech(t){return typeof t==='string'?t.replace(/vingt/gi,function(m){return m.charAt(0)==='V'?'Vin':'vin'}):t}
 var _say0=say;
 var _say=function(t,test){return _say0.call(this,fixSpeech(t),test)};
 say=async function(t,test){
+  if(t==='Ah, ça dépasse !'&&audioIndex.bust)t='\u0001bust\u0002'+t+'\u0003';
   if(typeof t==='string'&&t.indexOf('\u0001')>=0){
     var m=/\u0001([^\u0002]*)\u0002([^\u0003]*)\u0003/.exec(t);
     var rest=t.replace(m[0],'').trim();
@@ -1827,6 +1847,8 @@ say=async function(t,test){
 async function playKey(k){
   if(audioIndex[k]){var d=await playCustom(k);if(d!==undefined)return}
   if(k==='kevin')return _say('Kevin !',true);
+  if(k==='lowton')return _say('Low ton !',true);
+  if(k==='bust')return _say('Ah, ça dépasse !',true);
   var h=keyToHit(k);return _say(_hw(h[0],h[1],h[2]),true)
 }
 async function uploadAudio(key,file){
@@ -1858,7 +1880,7 @@ async function deleteAudio(key){
 var audDlg=document.createElement('dialog');audDlg.id='dAud';
 audDlg.innerHTML='<h2>Sons personnalisés</h2>'+
  '<p class="pm">Un son MP3 (2 Mo maximum) remplace la voix pour sa case. Sans fichier, la voix ElevenLabs reste utilisée. '+
- 'Les fichiers sont rangés dans le dossier audio du dépôt GitHub : 1.mp3 (simple 1), d1.mp3 (double 1), t1.mp3 (triple 1), bull.mp3, dbull.mp3, miss.mp3. Vous pouvez aussi les y déposer vous-même.</p>'+
+ 'Ordre de priorité : le son d\'un numéro (1.mp3, d20.mp3, t20.mp3…) passe avant le son commun (simple.mp3, double.mp3, triple.mp3). Autres fichiers : bull, dbull, miss, kevin, lowton, bust. Vous pouvez les déposer directement dans le dossier audio du dépôt GitHub.</p>'+
  '<div id="audBody" style="max-height:50vh;overflow:auto"></div>'+
  '<button class="b" id="audClose" style="width:100%;margin-top:10px">Fermer</button>';
 document.body.appendChild(audDlg);
@@ -1869,10 +1891,10 @@ document.body.appendChild(one);
 var audFile=document.createElement('input');audFile.type='file';audFile.accept='audio/mpeg,.mp3';audFile.hidden=true;document.body.appendChild(audFile);
 var audCur='';
 function renderAud(){
-  var secs=[['Simples',AUD_KEYS.slice(0,20)],['Doubles',AUD_KEYS.slice(20,40)],['Triples',AUD_KEYS.slice(40,60)],['Bulls, raté et combinaison',AUD_KEYS.slice(60)]];
+  var secs=[['Sons communs',['simple','double','triple','lowton','bust']],['Simples (un numéro précis)',AUD_KEYS.slice(0,20)],['Doubles (un numéro précis)',AUD_KEYS.slice(20,40)],['Triples (un numéro précis)',AUD_KEYS.slice(40,60)],['Bulls, raté et combinaison',['bull','dbull','miss','kevin']]];
   audDlg.querySelector('#audBody').innerHTML=secs.map(function(s){
     return'<h3>'+s[0]+'</h3><div class="audg">'+s[1].map(function(k){
-      var txt=k==='kevin'?'Kevin':k==='bull'?'Bull':k==='dbull'?'D-Bull':k==='miss'?'Raté':k.toUpperCase();
+      var txt=k==='simple'?'Simple':k==='double'?'Double':k==='triple'?'Triple':k==='lowton'?'Low ton':k==='bust'?'Dépassé':k==='kevin'?'Kevin':k==='bull'?'Bull':k==='dbull'?'D-Bull':k==='miss'?'Raté':k.toUpperCase();
       return'<button type="button" class="b s'+(audioIndex[k]?' has':'')+'" data-k="'+k+'">'+txt+'</button>'
     }).join('')+'</div>'
   }).join('')
