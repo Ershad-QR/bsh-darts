@@ -76,5 +76,17 @@
     "bulls": 6,
     "best501Darts": 999,
     "updatedAt": 1796040689828
+  },
+  "p_1796125685286": {
+    "name": "MERGUEST",
+    "phonetic": "Merguest",
+    "gamesPlayed": 0,
+    "wins": 0,
+    "totalPoints": 0,
+    "totalDarts": 0,
+    "triples": 0,
+    "bulls": 0,
+    "best501Darts": 999,
+    "updatedAt": 1796125685286
   }
 }
