@@ -123,6 +123,7 @@ pre{background:var(--bg);padding:10px;border-radius:6px;font-size:.75rem;max-hei
   <select id="gMode"><option value="501">501</option><option value="301">301</option><option value="fantasy">Dart Fantasy</option><option value="cricket">Cricket</option><option value="clock">Tour du monde</option><option value="killer">Killer</option></select>
   <div id="x01opt"><label class="chk"><input type="checkbox" id="dIn"> Double in</label><label class="chk"><input type="checkbox" id="dOut"> Double out</label></div>
   <div id="killopt" style="display:none"><label for="kLives">Points de vie de chaque joueur</label><select id="kLives"><option>3</option><option>5</option><option>7</option><option>10</option></select>
+    <label for="kShuffle">Les numéros changent</label><select id="kShuffle"><option value="volee">À chaque tour de joueur</option><option value="table">À chaque tour de table</option><option value="jamais">Jamais</option></select>
     <p class="pm" style="margin:6px 0 0">Chaque joueur reçoit un numéro (allumé à sa couleur sur la cible). Toucher le numéro d'un adversaire lui retire 1 vie (×2 en double, ×3 en triple). Le dernier en vie gagne.</p></div>
   <h3>Joueurs (dans l'ordre de passage)</h3>
   <div id="pick" style="max-height:200px;overflow:auto"></div>
@@ -732,7 +733,7 @@ async function pushJobs(retry=1){
 function ghLabel(){$('ghState').textContent=ghc.owner&&ghc.repo&&ghc.token?ghc.owner+'/'+ghc.repo:'non reliée'}
 
 // ---------- Partie ----------
-let killEv=null;
+let killEv=null,killShuffle='volee';
 let mode='501',players=[],cur=0,hist=[],locked=false,man=false,over=false,lastIds=[],selNum=20,editing=false,pendingWin=-1;
 const isX01=()=>mode==='501'||mode==='301'||mode==='fantasy';
 const fresh=(id,job)=>{const f=profiles[id];return{name:f.name,pid:id,kn:0,dead:false,score:mode==='501'?501:(mode==='301'||mode==='fantasy')?301:mode==='clock'?1:mode==='killer'?(+$('kLives').value||5):0,ts:0,darts:[],turn:0,cr:{},st:{pts:0,d:0,t:0,b:0},
@@ -982,11 +983,11 @@ $('dPick').addEventListener('close',()=>{if(chooseRes){const r=chooseRes;chooseR
 function assignKillerNumbers(){
   const pool=[];for(let n=1;n<=20;n++)pool.push(n);
   for(let i=pool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]]}
-  players.forEach((p,i)=>{p.kn=pool[i%20]})
+  let k=0;players.forEach(p=>{p.kn=p.dead?0:pool[k++%20]})
 }
 function startGame(ids,jobs){
   mode=$('gMode').value;
-  players=ids.map(id=>fresh(id,jobs&&jobs[id]));if(mode==='killer')assignKillerNumbers();cur=0;hist=[];locked=false;man=false;over=false;lastIds=ids;lastJobs=jobs||{};lastVolley=null;
+  players=ids.map(id=>fresh(id,jobs&&jobs[id]));if(mode==='killer'){killShuffle=$('kShuffle').value;assignKillerNumbers()}cur=0;hist=[];locked=false;man=false;over=false;lastIds=ids;lastJobs=jobs||{};lastVolley=null;
   $('home').classList.remove('on');$('game').classList.add('on');
   keepAwake(true);ledOff();
   upd();say('C\'est parti ! '+spoken(players.at(0))+', à toi de jouer.')
@@ -1115,8 +1116,11 @@ function next(){
     gainMana(p,FANTASY.manaPerVolley);
   }
   resetVolley(p);
-  cur=(cur+1)%players.length;
-  if(mode==='killer')for(let k=0;k<players.length&&players[cur].dead;k++)cur=(cur+1)%players.length;
+  const pc=cur;cur=(cur+1)%players.length;
+  if(mode==='killer'){
+    for(let k=0;k<players.length&&players[cur].dead;k++)cur=(cur+1)%players.length;
+    if(killShuffle==='volee'||(killShuffle==='table'&&cur<=pc)){assignKillerNumbers();toast('Nouveaux numéros !')}
+  }
   const q=players[cur];resetVolley(q);
   if(isFantasy()){
     q.immune=false;q.targeted=false;q.famGot=false;
