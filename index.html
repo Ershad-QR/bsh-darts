@@ -1506,6 +1506,7 @@ function killerTargets(){
   return res
 }
 function hintTargets(){
+  if(benchOn)return[];
   if(mode==='killer')return killerTargets();
   if(!ledOn||!activeService||!players.length)return[];
   if(!$('game').classList.contains('on')||over||locked||man)return[];
@@ -2040,6 +2041,232 @@ $('elSave').onclick=function(){if(applyVoiceId())return _esv.apply(this,argument
 
 // Démarrage : liste des sons personnalisés (en arrière-plan)
 setTimeout(function(){pullAudio().then(function(ok){if(ok)prefetchAudio()})},800);
+// =====================================================================
+// 7. Banc d'essai de la cible : tests guidés, rapport à copier-coller
+// =====================================================================
+var benchOn=false,benchRx=[],benchIdx=0,benchAns=LS('bsh_bench',{ans:{}}).ans,benchStart=0,benchTick=null,benchRunning=false;
+function benchSave(){try{localStorage.setItem('bsh_bench',JSON.stringify({ans:benchAns}))}catch(e){}}
+function hx(a){return Array.prototype.map.call(a,function(b){return('0'+b.toString(16)).slice(-2)}).join(' ')}
+async function bwrite(a,gap){
+  if(!activeService)throw new Error('cible non connectée');
+  if(!wc)wc=await activeService.getCharacteristic(GRAN_WRITE);
+  var d=new Uint8Array(a);
+  if(wc.properties&&wc.properties.writeWithoutResponse)await wc.writeValueWithoutResponse(d);else await wc.writeValue(d);
+  log('LED → ['+hx(d)+']');
+  if(gap!==0)await sleep(gap==null?60:gap)
+}
+function bclear(){return bwrite(LED_CLEAR_RING).then(function(){return bwrite(LED_CLEAR_NUMS)})}
+var BC={rouge:[255,0,0],orange:[255,120,0],jaune:[255,220,0],vert:[0,255,0],cyan:[0,255,255],bleu:[0,0,255],violet:[150,0,255],rose:[255,0,150],blanc:[255,255,255]};
+var BCN=Object.keys(BC);
+function stage(t){var e=document.getElementById('bnStage');if(e)e.textContent=t||''}
+function seg(n,rgb,cmd,dur,flag,rgb2){return led16(cmd==null?1:cmd,rgb,LED_POS[n],dur==null?0x14:dur,flag==null?1:flag,rgb2)}
+
+var BT=[
+ {id:'off',t:'Extinction',d:'Allume les segments 20 et 6 en blanc (fixe) puis envoie la commande d\'extinction.',
+  runs:[{l:'▶ Lancer',f:async function(){await bclear();await bwrite(seg(20,BC.blanc));await bwrite(seg(6,BC.blanc));stage('20 et 6 allumés…');await sleep(2500);await bclear();stage('Extinction envoyée')}}],
+  fields:[{k:'ok',l:'Tout s\'est-il éteint ?',type:'choice',o:['Oui, tout','Non, il reste des segments','Rien ne s\'est allumé']},{k:'n',l:'Précisions',type:'text'}]},
+ {id:'steady',t:'Segment fixe et durée',d:'Allume le 20 en rouge, une seule fois (flag 1 = persistant). Dis si la lumière reste fixe et combien de temps elle dure. Appuie sur « Éteint » dès qu\'elle s\'éteint, ou sur « Toujours allumé » après 60 s.',
+  runs:[{l:'▶ 20 rouge, flag 1',f:async function(){await bclear();await bwrite(seg(20,BC.rouge,1,0x14,1))},timed:true}],
+  fields:[{k:'ok',l:'Aspect',type:'choice',o:['Fixe','Clignote','Rien','Autre']},{k:'n',l:'Précisions',type:'text'}]},
+ {id:'dur',t:'Durée d\'un allumage temporaire',d:'Allume le 20 en vert avec flag 0 (temporaire) pour 4 durées différentes. Pour chaque essai, appuie sur « Éteint » quand la lumière disparaît.',
+  runs:[0x05,0x14,0x28,0xFF].map(function(v){return{l:'▶ durée 0x'+v.toString(16),timed:true,f:async function(){await bclear();await bwrite(seg(20,BC.vert,1,v,0))}}}),
+  fields:[{k:'n',l:'Remarques (clignote ou fixe pendant la durée ?)',type:'text'}]},
+ {id:'cmd123',t:'Commandes 1, 2 et 3',d:'Même segment (le 20, jaune, flag 0) avec la commande 1, puis 2, puis 3. Combien de clignotements vois-tu à chaque essai ? (0 si fixe)',
+  runs:[1,2,3].map(function(c){return{l:'▶ commande '+c,f:async function(){await bclear();await bwrite(seg(20,BC.jaune,c,0x14,0))}}}),
+  fields:[1,2,3].map(function(c){return{k:'c'+c,l:'Clignotements, commande '+c,type:'number'}}).concat([{k:'n',l:'Remarques',type:'text'}])},
+ {id:'map',t:'Correspondance numéro ↔ segment',d:'Allume un à un les 20 numéros (1 à 20) en blanc. Le numéro attendu est affiché à l\'écran : vérifie que c\'est bien ce segment qui s\'allume.',
+  runs:[{l:'▶ Lancer les 20 segments',f:async function(){for(var n=1;n<=20;n++){await bclear();stage('Attendu : '+n);await bwrite(seg(n,BC.blanc,1,0x14,1));await sleep(1300)}await bclear();stage('Fini')}}],
+  fields:[{k:'ok',l:'Tous corrects ?',type:'choice',o:['Oui','Non']},{k:'n',l:'Erreurs (ex. : « 11 allume le 14 »)',type:'text'}]},
+ {id:'pos',t:'Positions brutes 0 à 63',d:'Allume chaque position brute (0 à 63) un instant. Regarde où ça s\'allume : segment, rangée de LED, anneau, rien… Note les cas particuliers.',
+  runs:[{l:'▶ Lancer 0 → 63',f:async function(){for(var p=0;p<64;p++){stage('Position '+p);await bwrite(led16(1,BC.blanc,p,0x0A,0,[0,0,0]));await sleep(750)}await bclear();stage('Fini')}}],
+  fields:[{k:'n',l:'Ce que tu as vu (ex. : « 0 = bull ; 1-3 = le 7 ; 60+ = rien »)',type:'text'}]},
+ {id:'col',t:'Couleurs brutes',d:'Chaque couleur est envoyée telle quelle sur le 20 (2 s). Touche chaque pastille : ✓ si la couleur est fidèle à celle de la pastille, ✗ sinon.',
+  runs:[{l:'▶ Lancer les 9 couleurs',f:async function(){for(var i=0;i<BCN.length;i++){var c=BCN[i];stage(c);await bclear();await bwrite(seg(20,BC[c],1,0x14,1));await sleep(2000)}await bclear();stage('Fini')}}],
+  fields:[{k:'t',l:'Fidélité des couleurs',type:'tiles'},{k:'n',l:'Ce qui diffère (ex. : « rouge → rose »)',type:'text'}]},
+ {id:'colfix',t:'Couleurs corrigées par l\'application',d:'Même chose, mais avec la correction de couleur de l\'application (celle qui compense le rouge qui sortait rose).',
+  runs:[{l:'▶ Lancer les 9 couleurs corrigées',f:async function(){for(var i=0;i<BCN.length;i++){var c=BCN[i];stage(c+' (corrigé)');await bclear();await bwrite(seg(20,ledColor(BC[c]),1,0x14,1));await sleep(2000)}await bclear();stage('Fini')}}],
+  fields:[{k:'t',l:'Fidélité des couleurs',type:'tiles'},{k:'n',l:'Ce qui diffère',type:'text'}]},
+ {id:'multi',t:'Plusieurs segments en même temps (couleurs différentes)',d:'Allume 2, 4, 6, 10 puis 20 segments à la fois, chacun d\'une couleur différente (fixe). Compte ceux qui sont réellement allumés.',
+  runs:[2,4,6,10,20].map(function(N){return{l:'▶ '+N+' segments',f:async function(){await bclear();var cs=['rouge','vert','bleu','jaune','cyan','violet'];stage(N+' commandes envoyées');for(var i=0;i<N;i++)await bwrite(seg(RING_B[i],BC[cs[i%6]]));}}}),
+  fields:[2,4,6,10,20].map(function(N){return{k:'s'+N,l:'Segments allumés (envoyé : '+N+')',type:'number'}}).concat([{k:'c',l:'Les couleurs étaient-elles correctes ?',type:'choice',o:['Oui','Non','Partiellement']},{k:'n',l:'Remarques',type:'text'}])},
+ {id:'speed',t:'Cadence d\'envoi',d:'Allume 10 segments avec un écart de 0 ms, 30 ms puis 60 ms entre les commandes. Compte les segments allumés.',
+  runs:[0,30,60].map(function(g){return{l:'▶ écart '+g+' ms',f:async function(){await bclear();for(var i=0;i<10;i++)await bwrite(seg(RING_B[i],BC[BCN[i%9]]),g);stage('écart '+g+' ms')}}}),
+  fields:[0,30,60].map(function(g){return{k:'g'+g,l:'Segments allumés (écart '+g+' ms, 10 envoyés)',type:'number'}}).concat([{k:'n',l:'Remarques',type:'text'}])},
+ {id:'hold',t:'Maintien sans renvoi',d:'Allume 4 segments fixes puis ne renvoie rien. Appuie sur « Éteint » quand le premier segment s\'éteint (ou « Toujours allumé » après 60 s).',
+  runs:[{l:'▶ 4 segments, aucun renvoi',timed:true,f:async function(){await bclear();for(var i=0;i<4;i++)await bwrite(seg(RING_B[i],BC[BCN[i]]))}}],
+  fields:[{k:'n',l:'Remarques',type:'text'}]},
+ {id:'refresh',t:'Renvoi régulier (ce que fait l\'application)',d:'Allume 4 segments fixes et les renvoie toutes les 6 s pendant 30 s, exactement comme le Killer. Observe : stable, scintillement, extinction à chaque renvoi ?',
+  runs:[{l:'▶ Lancer (30 s)',f:async function(){await bclear();for(var k=0;k<5;k++){stage('Envoi n° '+(k+1)+'/5');for(var i=0;i<4;i++)await bwrite(seg(RING_B[i],BC[BCN[i]]));await sleep(6000)}stage('Fini')}}],
+  fields:[{k:'ok',l:'Aspect pendant les renvois',type:'choice',o:['Stable','Scintille brièvement à chaque renvoi','S\'éteint puis se rallume','Autre']},{k:'n',l:'Remarques',type:'text'}]},
+ {id:'rgb2',t:'Deuxième couleur (rgb2)',d:'Envoie rouge en couleur 1 et bleu en couleur 2 avec la commande 1, puis la commande 0x11 (utilisée pour le double bull), sur le 20.',
+  runs:[{l:'▶ commande 1, rouge + bleu',f:async function(){await bclear();await bwrite(seg(20,BC.rouge,1,0x14,1,BC.bleu))}},{l:'▶ commande 0x11, rouge + bleu',f:async function(){await bclear();await bwrite(seg(20,BC.rouge,0x11,0x14,1,BC.bleu))}}],
+  fields:[{k:'a',l:'Commande 1',type:'choice',o:['Rouge seul','Bleu seul','Mélange','Alterne','Rien','Autre']},{k:'b',l:'Commande 0x11',type:'choice',o:['Rouge seul','Bleu seul','Mélange','Alterne','Rien','Autre']},{k:'n',l:'Remarques',type:'text'}]},
+ {id:'fx',t:'Effets utilisés par l\'application',d:'Rejoue les animations du bull, du double bull et du « ton » (anneau).',
+  runs:[{l:'▶ Bull',f:async function(){await bclear();await bwrite(led16(0x17,[0,200,255],0x10,0x14,1))}},{l:'▶ Double bull',f:async function(){await bclear();await bwrite(led16(0x11,[255,170,0],0x10,0x05,0,[255,0,0]))}},{l:'▶ Ton (anneau vert)',f:async function(){await bclear();await bwrite(led16(0x17,[0,255,0],0x10,0x14,1))}},{l:'■ Éteindre',f:async function(){await bclear()}}],
+  fields:[{k:'bull',l:'Bull',type:'text'},{k:'dbull',l:'Double bull',type:'text'},{k:'ton',l:'Ton',type:'text'}]},
+ {id:'sweepSeg',t:'Balayage des commandes 0x00 à 0x1F (un segment)',d:'Chaque commande est envoyée sur le 20 (vert, 2e couleur bleue, durée 0x14, flag 1). Pour chaque code, indique ce que tu vois. Certains codes peuvent ne rien faire : c\'est normal.',
+  sweep:{from:0,to:0x1F,make:function(c){return led16(c,BC.vert,LED_POS[20],0x14,1,BC.bleu)}},fields:[]},
+ {id:'sweepRing',t:'Balayage des commandes 0x00 à 0x1F (anneau entier)',d:'Même balayage avec la position 0x10 (anneau entier) et un flag 1.',
+  sweep:{from:0,to:0x1F,make:function(c){return led16(c,BC.cyan,0x10,0x14,1,BC.violet)}},fields:[]},
+ {id:'flags',t:'Valeurs de flag',d:'Commande 1 sur le 20 (orange) avec flag 0, 1, 2, 3, 0x80 puis 0xFF.',
+  runs:[0,1,2,3,0x80,0xFF].map(function(f){return{l:'▶ flag 0x'+f.toString(16),f:async function(){await bclear();await bwrite(seg(20,BC.orange,1,0x14,f))}}}),
+  fields:[{k:'n',l:'Ce que tu observes pour chaque flag',type:'text'}]},
+ {id:'rx',t:'Écoute de la cible (ce qu\'elle envoie)',d:'Lance l\'écoute puis lance une fléchette sur : S20, D20, T20, simple bull, bull, une zone hors cible, puis appuie sur le bouton de la cible. Chaque message reçu s\'affiche en direct et apparaîtra dans le rapport.',
+  runs:[{l:'▶ Vider la liste',f:async function(){benchRx.length=0;stage('Écoute… lancez vos fléchettes')}}],
+  fields:[{k:'n',l:'Ordre dans lequel tu as lancé (ex. : S20, D20, T20, bull…)',type:'text'}],live:true},
+ {id:'gatt',t:'Inventaire Bluetooth de la cible',d:'Liste les services et caractéristiques accessibles et lit celles qui le permettent (informations sur la cible).',
+  runs:[{l:'▶ Lire',f:async function(){stage('Lecture…');var g=await gattInventory();bnAns().gatt=g;benchSave();stage('Lecture terminée');document.getElementById('bnDesc').textContent=g}}],fields:[]}
+];
+var RING_B=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
+async function gattInventory(){
+  var o=[];
+  try{var ss=await activeService.device.gatt.getPrimaryServices();ss.forEach(function(s){o.push('service '+s.uuid)})}catch(e){o.push('getPrimaryServices : '+e.message)}
+  try{
+    var cs=await activeService.getCharacteristics();
+    for(var i=0;i<cs.length;i++){
+      var c=cs[i],p=c.properties||{},ps=Object.keys(p).filter(function(k){return p[k]}).join(','),line='  '+c.uuid+' ['+ps+']';
+      if(p.read){try{var v=await c.readValue();line+=' = '+hx(new Uint8Array(v.buffer))}catch(e){line+=' lecture impossible : '+e.message}}
+      o.push(line)
+    }
+  }catch(e){o.push('getCharacteristics : '+e.message)}
+  return o.join('\n')
+}
+
+var bnDlg=document.createElement('dialog');bnDlg.id='dBench';
+bnDlg.innerHTML='<h2>Banc d\'essai de la cible</h2>'+
+ '<p class="pm">Tests guidés pour comprendre tout ce que la cible sait faire. Lance chaque test, observe la cible, réponds, puis à la fin touche « Rapport » et colle-le dans la conversation.</p>'+
+ '<select id="bnSel" aria-label="Aller au test"></select>'+
+ '<h3 id="bnHead"></h3><p class="pm" id="bnDesc"></p>'+
+ '<div id="bnStage" style="font-size:1.8rem;font-weight:800;min-height:2.4rem;text-align:center;margin:6px 0"></div>'+
+ '<div id="bnRuns" class="menu"></div><div id="bnTimer"></div><div id="bnForm"></div><div id="bnLive" class="pm" style="max-height:120px;overflow:auto;font-family:monospace;font-size:.7rem"></div>'+
+ '<div class="row" style="margin-top:10px"><button class="b" id="bnPrev">◀ Précédent</button><button class="b p" id="bnNext">Suivant ▶</button></div>'+
+ '<div class="row" style="margin-top:8px"><button class="b" id="bnRep">Rapport</button><button class="b" id="bnOff">Tout éteindre</button><button class="b" id="bnClose">Fermer</button></div>'+
+ '<textarea id="bnOut" readonly style="display:none;width:100%;height:160px;margin-top:8px;font-size:.7rem"></textarea>';
+document.body.appendChild(bnDlg);
+var bnCss=document.createElement('style');bnCss.textContent='#dBench select{width:100%}#dBench .fld{margin:8px 0}#dBench .fld label{display:block;font-size:.8rem;margin-bottom:3px}#dBench .tl{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#dBench .tl button{padding:10px 4px}#dBench .ch{display:flex;flex-wrap:wrap;gap:6px}#dBench .ch .b.on{background:var(--a);color:#000}#dBench .sw{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}#dBench .sw .b.on{background:var(--a);color:#000}';document.head.appendChild(bnCss);
+function bnAns(){var id=BT[benchIdx].id;return benchAns[id]||(benchAns[id]={})}
+function bnRender(){
+  var T=BT[benchIdx],a=bnAns(),H=function(id){return document.getElementById(id)};
+  H('bnHead').textContent='Test '+(benchIdx+1)+'/'+BT.length+' · '+T.t;H('bnDesc').textContent=T.d;stage('');
+  H('bnSel').value=benchIdx;H('bnTimer').textContent='';H('bnLive').style.display=T.live?'block':'none';
+  var runs=H('bnRuns');runs.innerHTML='';
+  if(T.sweep){bnSweep(T,a);return}
+  (T.runs||[]).forEach(function(r,i){var b=document.createElement('button');b.className='b';b.textContent=r.l;b.onclick=function(){bnRun(T,r,i)};runs.appendChild(b)});
+  var f=H('bnForm');f.innerHTML='';
+  (T.fields||[]).forEach(function(fl){
+    var w=document.createElement('div');w.className='fld';var lab=document.createElement('label');lab.textContent=fl.l;w.appendChild(lab);
+    if(fl.type==='choice'){
+      var c=document.createElement('div');c.className='ch';
+      fl.o.forEach(function(o){var b=document.createElement('button');b.type='button';b.className='b'+(a[fl.k]===o?' on':'');b.textContent=o;b.onclick=function(){a[fl.k]=o;benchSave();c.querySelectorAll('.b').forEach(function(x){x.classList.toggle('on',x===b)})};c.appendChild(b)});w.appendChild(c)
+    }else if(fl.type==='tiles'){
+      var tl=document.createElement('div');tl.className='tl';a[fl.k]=a[fl.k]||{};
+      BCN.forEach(function(n){var b=document.createElement('button');b.type='button';var st=function(){var v=a[fl.k][n];b.textContent=n+(v?' '+v:'');b.style.background='rgb('+BC[n].join(',')+')';b.style.color=(BC[n][0]+BC[n][1]>400)?'#000':'#fff';b.style.borderColor=v==='✗'?'#f00':v==='✓'?'#0f0':''};st();b.onclick=function(){var v=a[fl.k][n];a[fl.k][n]=!v?'✓':v==='✓'?'✗':'';benchSave();st()};tl.appendChild(b)});w.appendChild(tl)
+    }else{
+      var i=document.createElement('input');i.type=fl.type==='number'?'number':'text';i.value=a[fl.k]==null?'':a[fl.k];i.oninput=function(){a[fl.k]=i.value;benchSave()};w.appendChild(i)
+    }
+    f.appendChild(w)
+  })
+}
+function bnSweep(T,a){
+  var runs=document.getElementById('bnRuns'),f=document.getElementById('bnForm');a.s=a.s||{};
+  runs.innerHTML='';f.innerHTML='';
+  var cur=a.cur==null?T.sweep.from:a.cur,send=async function(){
+    stage('0x'+('0'+cur.toString(16)).slice(-2));
+    try{await bclear();await bwrite(T.sweep.make(cur))}catch(e){toast('Envoi impossible : '+e.message)}
+  };
+  var wrap=document.createElement('div');
+  var nav=document.createElement('div');nav.className='row';
+  var pv=document.createElement('button');pv.className='b';pv.textContent='◀ Code précédent';
+  var rs=document.createElement('button');rs.className='b';rs.textContent='↻ Renvoyer';
+  var nx=document.createElement('button');nx.className='b p';nx.textContent='Code suivant ▶';
+  nav.appendChild(pv);nav.appendChild(rs);nav.appendChild(nx);wrap.appendChild(nav);
+  var sw=document.createElement('div');sw.className='sw';
+  ['Rien','Fixe','Clignote','Animation','Autre'].forEach(function(o){var b=document.createElement('button');b.type='button';b.className='b';b.textContent=o;b.onclick=function(){var e=a.s[cur]||(a.s[cur]={});e.r=o;benchSave();paint()};sw.appendChild(b)});
+  wrap.appendChild(sw);
+  var note=document.createElement('input');note.type='text';note.placeholder='Précision (facultatif)';note.oninput=function(){var e=a.s[cur]||(a.s[cur]={});e.n=note.value;benchSave()};wrap.appendChild(note);
+  var sum=document.createElement('div');sum.className='pm';sum.style.marginTop='6px';wrap.appendChild(sum);
+  f.appendChild(wrap);
+  function paint(){
+    var e=a.s[cur]||{};sw.querySelectorAll('.b').forEach(function(b){b.classList.toggle('on',b.textContent===e.r)});note.value=e.n||'';
+    sum.textContent='Renseignés : '+Object.keys(a.s).filter(function(k){return a.s[k].r}).length+'/'+(T.sweep.to-T.sweep.from+1)
+  }
+  function go(d){cur=Math.max(T.sweep.from,Math.min(T.sweep.to,cur+d));a.cur=cur;benchSave();paint();send()}
+  pv.onclick=function(){go(-1)};nx.onclick=function(){go(1)};rs.onclick=send;
+  paint();stage('0x'+('0'+cur.toString(16)).slice(-2)+' (appuie sur « Renvoyer »)')
+}
+async function bnRun(T,r,i){
+  if(!activeService){toast('Connectez d\'abord la cible.');return}
+  if(benchRunning){toast('Un essai est déjà en cours.');return}
+  benchRunning=true;clearInterval(benchTick);
+  try{
+    await ledQ;
+    var t0=Date.now();benchStart=t0;
+    await r.f();
+    if(r.timed){
+      var el=document.getElementById('bnTimer');el.innerHTML='';
+      var tx=document.createElement('span');var b1=document.createElement('button'),b2=document.createElement('button');b1.className='b p';b2.className='b';b1.textContent='Éteint !';b2.textContent='Toujours allumé';
+      var a=bnAns();a.t=a.t||{};
+      var done=function(v){clearInterval(benchTick);a.t[r.l]=v;benchSave();el.textContent=r.l+' : '+v};
+      b1.onclick=function(){done(((Date.now()-t0)/1000).toFixed(1)+' s')};b2.onclick=function(){done('> '+((Date.now()-t0)/1000).toFixed(0)+' s (toujours allumé)')};
+      el.appendChild(tx);el.appendChild(b1);el.appendChild(b2);
+      benchTick=setInterval(function(){tx.textContent=((Date.now()-t0)/1000).toFixed(0)+' s  '},500)
+    }
+  }catch(e){toast('Essai interrompu : '+e.message);log('Banc d\'essai : '+e.message)}
+  benchRunning=false
+}
+function bnGo(i){benchIdx=Math.max(0,Math.min(BT.length-1,i));bnRender()}
+function bnReport(){
+  var L=[],now=new Date();
+  L.push('=== BANC D\'ESSAI CIBLE '+now.toISOString()+' ===');
+  L.push('Appareil : '+navigator.userAgent);
+  L.push('Cible : '+(bleDev?bleDev.name:'non connectée')+' | pilotage LED : '+(ledOn?'activé':'désactivé'));
+  BT.forEach(function(T,i){
+    var a=benchAns[T.id];
+    L.push('');L.push('['+(i+1)+'] '+T.t);
+    if(!a){L.push('  (non fait)');return}
+    if(a.t)Object.keys(a.t).forEach(function(k){L.push('  durée « '+k+' » : '+a.t[k])});
+    (T.fields||[]).forEach(function(f){
+      var v=a[f.k];if(f.type==='tiles'){var bad=[],ok=[];BCN.forEach(function(n){if(v&&v[n]==='✓')ok.push(n);if(v&&v[n]==='✗')bad.push(n)});L.push('  '+f.l+' : fidèles = '+(ok.join(', ')||'-')+' | différentes = '+(bad.join(', ')||'-'))}
+      else if(v!=null&&v!=='')L.push('  '+f.l+' : '+v)
+    });
+    if(a.s){var ks=Object.keys(a.s).sort(function(x,y){return x-y});L.push('  Codes renseignés :');ks.forEach(function(k){var e=a.s[k];L.push('    0x'+('0'+(+k).toString(16)).slice(-2)+' : '+(e.r||'?')+(e.n?' ('+e.n+')':''))})}
+    if(T.id==='gatt'&&a.gatt)L.push(a.gatt.split('\n').map(function(x){return'  '+x}).join('\n'))
+  });
+  L.push('');L.push('--- Messages reçus de la cible ('+benchRx.length+') ---');
+  benchRx.slice(-80).forEach(function(r){L.push(r)});
+  L.push('');L.push('--- Derniers paquets LED envoyés ---');
+  logs.filter(function(x){return x.indexOf('LED →')>=0}).slice(-60).forEach(function(x){L.push(x)});
+  return L.join('\n')
+}
+function benchRxHandler(ev){
+  var v=ev.target.value,h=[],s='';
+  for(var i=0;i<v.byteLength;i++){var b=v.getUint8(i);h.push(('0'+b.toString(16)).slice(-2));s+=b>=32&&b<=126?String.fromCharCode(b):'.'}
+  var line=new Date().toLocaleTimeString()+'  ['+h.join(' ')+']  "'+s+'"';
+  benchRx.push(line);if(benchRx.length>300)benchRx.shift();
+  var e=document.getElementById('bnLive');if(e&&bnDlg.open){e.textContent=benchRx.slice(-12).join('\n')}
+}
+function openBench(){
+  if(!activeService){toast('Connectez d\'abord la cible.');return}
+  hintClear();benchOn=true;
+  if(bleChar&&!bleChar.__bench){bleChar.__bench=true;bleChar.addEventListener('characteristicvaluechanged',benchRxHandler)}
+  var sel=document.getElementById('bnSel');if(!sel.options.length)BT.forEach(function(T,i){var o=document.createElement('option');o.value=i;o.textContent=(i+1)+'. '+T.t;sel.appendChild(o)});
+  bnRender();bnDlg.showModal()
+}
+document.getElementById('bnSel').onchange=function(){bnGo(+this.value)};
+document.getElementById('bnPrev').onclick=function(){bnGo(benchIdx-1)};
+document.getElementById('bnNext').onclick=function(){bnGo(benchIdx+1)};
+document.getElementById('bnOff').onclick=function(){if(activeService)bclear().catch(function(){})};
+document.getElementById('bnClose').onclick=function(){bnDlg.close()};
+document.getElementById('bnRep').onclick=function(){
+  var t=bnReport(),o=document.getElementById('bnOut');o.style.display='block';o.value=t;o.select();
+  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){toast('Rapport copié : colle-le dans la conversation')}).catch(function(){toast('Sélectionne le texte et copie-le (appui long).')})
+};
+bnDlg.addEventListener('close',function(){benchOn=false;clearInterval(benchTick);if(activeService)bclear().catch(function(){});hintSchedule(500)});
+var mBench=document.createElement('button');mBench.className='b';mBench.id='mBench';mBench.textContent='Banc d\'essai de la cible (diagnostic)';
+mBench.onclick=function(){optDlg.close();openBench()};
+optMenu.appendChild(mBench);
+window.BSH_bench={running:function(){return benchRunning},benchOn:function(){return benchOn},tests:BT,report:bnReport,open:openBench,answers:function(){return benchAns}};
+
 window.BSH_X={voiceId:function(){return VOICE},pullAudio:pullAudio,keyOf:keyOf,isKevin:isKevin,index:function(){return audioIndex},loudNorm:loudNorm};
 log('Extensions chargées');
 })();
