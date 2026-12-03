@@ -380,7 +380,20 @@ function setBle(ok){
 
 // ---------- Connexion Bluetooth fiabilisée ----------
 const withTimeout=(p,ms,step)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(Object.assign(new Error('Délai dépassé : '+step),{name:'TimeoutError'})),ms))]);
-let connecting=false,manualDrop=false,reconnTok=0;
+let connecting=false,manualDrop=false,reconnTok=0,skipKnown=false,bleLock=null;
+const isAndroid=/Android/i.test(navigator.userAgent||'');
+// Android coupe l'écran et donc le Bluetooth : on garde l'écran allumé tant que la cible est connectée
+async function keepAwake(on){
+  try{
+    if(on&&navigator.bleLock&&!bleLock){bleLock=await navigator.bleLock.request('screen');bleLock.addEventListener('release',()=>{bleLock=null})}
+    else if(!on&&bleLock){await bleLock.release();bleLock=null}
+  }catch(e){log('Écran : '+e.message)}
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible')return;
+  if(connected)keepAwake(true);
+  else if(bleDev&&!manualDrop&&!connecting){log('Retour sur la page : reconnexion');autoReconnect()}
+});
 
 function showBleErr(msg){const el=$('bleErr');el.textContent=msg;el.style.display='block'}
 function bleHint(e){
@@ -403,7 +416,7 @@ async function linkOnce(device,label){
   const char=await withTimeout(service.getCharacteristic(GRAN_NOTIFY),10000,'canal des touches');
   const pr=char.properties||{};
   log('Canal trouvé (notify:'+pr.notify+', indicate:'+pr.indicate+', read:'+pr.read+')');
-  await sleep(800); // laisse Android terminer la découverte des services avant d'écrire le descripteur
+  await sleep(isAndroid?1600:800); // laisse Android terminer la découverte des services avant d'écrire le descripteur
   if(bleChar&&bleChar!==char)bleChar.removeEventListener('characteristicvaluechanged',onBleData);
   char.removeEventListener('characteristicvaluechanged',onBleData);
   char.addEventListener('characteristicvaluechanged',onBleData);
@@ -412,21 +425,21 @@ async function linkOnce(device,label){
   await withTimeout(st,8000,'activation des notifications');
   bleDev=device;bleChar=char;activeService=service;wc=null;
   rxBuf='';rxReadyAt=Date.now()+2000;
-  setBle(true);
+  setBle(true);keepAwake(true);
   log('Cible connectée : '+(device.name||'GRANBOARD'));
   // Coupe l'arc-en-ciel une seconde après la connexion, une fois la liaison stabilisée (et seulement si les LED sont activées)
   if(ledOn)setTimeout(()=>{if(activeService===service)ledOff()},1000);
 }
 
 // Plusieurs tentatives COMPLÈTES : en cas d'échec on coupe la liaison, on attend, et on recommence depuis zéro.
-async function openLink(device,tries=3){
+async function openLink(device,tries=isAndroid?4:3){
   let last=null;
   for(let round=1;round<=tries;round++){
     try{await linkOnce(device,round+'/'+tries);return}
     catch(e){
       last=e;log('Tentative '+round+'/'+tries+' échouée : '+e.message);
       try{device.gatt.disconnect()}catch(_){}
-      if(round<tries)await sleep(1500)
+      if(round<tries){$('connTxt').textContent='Nouvelle tentative…';await sleep(isAndroid?2500*round:1500)}   // Android a besoin de temps pour libérer la liaison (erreur GATT 133)
     }
   }
   throw last
@@ -443,6 +456,27 @@ async function connectBoard(){
   $('bleErr').style.display='none';
   let device=null;
   try{
+    // Cible déjà autorisée lors d'une session précédente : on s'y reconnecte sans passer par le sélecteur.
+    if(!skipKnown&&navigator.bluetooth.getDevices){
+      try{
+        const known=(await navigator.bluetooth.getDevices()).find(d=>/gran/i.test(d.name||''));
+        if(known){
+          device=known;log('Cible connue : '+known.name);$('connTxt').textContent='Connexion à la dernière cible…';
+          device.removeEventListener('gattserverdisconnected',onBleDisconnect);
+          device.addEventListener('gattserverdisconnected',onBleDisconnect);
+          await openLink(device,1);
+          sfx('bull');toast('✅ Cible connectée !');return
+        }
+      }catch(e){
+        log('Reconnexion directe impossible : '+e.message);
+        try{device&&device.gatt.disconnect()}catch(_){}
+        device=null;skipKnown=true;setBle(false);
+        showBleErr("La dernière cible ne répond pas. Vérifiez qu'elle est allumée puis touchez à nouveau « Connecter la cible » : la liste des appareils s'ouvrira.");
+        return
+      }
+    }
+    skipKnown=false;
+    if(isAndroid&&!localStorage.getItem('bsh_andtip')){try{localStorage.setItem('bsh_andtip','1')}catch(_){}toast('Android : Bluetooth et localisation activés, appli GranBoard fermée.')}
     log('Ouverture du sélecteur Bluetooth…');
     device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[GRAN_SERVICE]});
     $('connTxt').textContent='Connexion…';
@@ -460,7 +494,7 @@ async function connectBoard(){
 
 function onBleDisconnect(){
   const was=connected;
-  setBle(false);activeService=null;wc=null;rxBuf='';
+  setBle(false);activeService=null;wc=null;rxBuf='';keepAwake(false);
   log('Cible déconnectée');
   if(manualDrop){manualDrop=false;toast('Cible déconnectée');return}
   if(!was||connecting)return; // échec pendant une tentative en cours : géré par la tentative elle-même
