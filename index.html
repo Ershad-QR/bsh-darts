@@ -28,6 +28,7 @@ h3{font-size:.95rem;margin:14px 0 6px;color:var(--a);font-weight:600}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--r);margin-right:6px}.dot.ok{background:#fff}
 .screen{display:none;flex-direction:column;gap:12px}.screen.on{display:flex}
 .pl{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:12px 14px;border:1px solid var(--l);border-left:7px solid var(--pc);border-radius:6px;background:var(--s);cursor:pointer}
+.pl.dead{opacity:.4;filter:grayscale(1)}
 .pl.act{background:color-mix(in srgb,var(--pc) 18%,var(--s));border-color:var(--pc)}
 .pn{font-weight:700;font-size:1.1rem;color:var(--m)}.act .pn{color:var(--t)}
 .ps{font-size:clamp(2.6rem,12vw,3.8rem);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;grid-row:span 3;text-align:right}
@@ -119,8 +120,10 @@ pre{background:var(--bg);padding:10px;border-radius:6px;font-size:.75rem;max-hei
 
 <dialog id="dStart"><h2>Nouvelle partie</h2>
   <label>Mode</label>
-  <select id="gMode"><option value="501">501</option><option value="301">301</option><option value="fantasy">Dart Fantasy</option><option value="cricket">Cricket</option><option value="clock">Tour du monde</option></select>
+  <select id="gMode"><option value="501">501</option><option value="301">301</option><option value="fantasy">Dart Fantasy</option><option value="cricket">Cricket</option><option value="clock">Tour du monde</option><option value="killer">Killer</option></select>
   <div id="x01opt"><label class="chk"><input type="checkbox" id="dIn"> Double in</label><label class="chk"><input type="checkbox" id="dOut"> Double out</label></div>
+  <div id="killopt" style="display:none"><label for="kLives">Points de vie de chaque joueur</label><select id="kLives"><option>3</option><option>5</option><option>7</option><option>10</option></select>
+    <p class="pm" style="margin:6px 0 0">Chaque joueur reçoit un numéro (allumé à sa couleur sur la cible). Toucher le numéro d'un adversaire lui retire 1 vie (×2 en double, ×3 en triple). Le dernier en vie gagne.</p></div>
   <h3>Joueurs (dans l'ordre de passage)</h3>
   <div id="pick" style="max-height:200px;overflow:auto"></div>
   <div class="row" style="margin-top:14px"><button class="b p" id="gGo">Lancer</button><button class="b" data-x>Retour</button></div>
@@ -729,9 +732,10 @@ async function pushJobs(retry=1){
 function ghLabel(){$('ghState').textContent=ghc.owner&&ghc.repo&&ghc.token?ghc.owner+'/'+ghc.repo:'non reliée'}
 
 // ---------- Partie ----------
+let killEv=null;
 let mode='501',players=[],cur=0,hist=[],locked=false,man=false,over=false,lastIds=[],selNum=20,editing=false,pendingWin=-1;
 const isX01=()=>mode==='501'||mode==='301'||mode==='fantasy';
-const fresh=(id,job)=>{const f=profiles[id];return{name:f.name,pid:id,score:mode==='501'?501:(mode==='301'||mode==='fantasy')?301:mode==='clock'?1:0,ts:0,darts:[],turn:0,cr:{},st:{pts:0,d:0,t:0,b:0},
+const fresh=(id,job)=>{const f=profiles[id];return{name:f.name,pid:id,kn:0,dead:false,score:mode==='501'?501:(mode==='301'||mode==='fantasy')?301:mode==='clock'?1:mode==='killer'?(+$('kLives').value||5):0,ts:0,darts:[],turn:0,cr:{},st:{pts:0,d:0,t:0,b:0},
   job:mode==='fantasy'?(job||JOBS.at(0).id):null,mana:FANTASY.startMana,ult:false,cast:false,shield:null,immune:false,targeted:false,familiar:null,famGot:false,bonusPending:false,vol:[],mods:[],extra:0,rempart:false,furie:0,capLeft:null}};
 let lastJobs={};
 
@@ -974,9 +978,15 @@ function choose(title,info,opts,grid){
 }
 $('dPick').addEventListener('close',()=>{if(chooseRes){const r=chooseRes;chooseRes=null;r(chooseVal)}});
 
+// Killer : chaque joueur reçoit un numéro différent (tirage au sort)
+function assignKillerNumbers(){
+  const pool=[];for(let n=1;n<=20;n++)pool.push(n);
+  for(let i=pool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]]}
+  players.forEach((p,i)=>{p.kn=pool[i%20]})
+}
 function startGame(ids,jobs){
   mode=$('gMode').value;
-  players=ids.map(id=>fresh(id,jobs&&jobs[id]));cur=0;hist=[];locked=false;man=false;over=false;lastIds=ids;lastJobs=jobs||{};lastVolley=null;
+  players=ids.map(id=>fresh(id,jobs&&jobs[id]));if(mode==='killer')assignKillerNumbers();cur=0;hist=[];locked=false;man=false;over=false;lastIds=ids;lastJobs=jobs||{};lastVolley=null;
   $('home').classList.remove('on');$('game').classList.add('on');
   keepAwake(true);ledOff();
   upd();say('C\'est parti ! '+spoken(players.at(0))+', à toi de jouer.')
@@ -1014,6 +1024,17 @@ function hit(label,sector,mult){
   }else if(mode==='clock'){
     p.darts.push(label);
     if(sector===p.score){p.score++;if(p.score>20)won=true}
+  }else if(mode==='killer'){
+    p.darts.push(label);pts=0;
+    const v=sector>=1&&sector<=20?players.find(q=>q!==p&&!q.dead&&q.kn===sector):null;
+    if(v){
+      const d=Math.min(em,v.score);v.score-=d;pts=d;
+      notes.push(v.name+' −'+d+' ♥');
+      killEv={v:players.indexOf(v),hp:v.score};
+      if(v.score<=0){v.dead=true;v.score=0;ann=' '+spoken(v)+' est éliminé !';notes.push(v.name+' éliminé')}
+      else ann=' '+spoken(v)+' perd '+d+' vie'+(d>1?'s':'')+' !';
+      if(players.filter(q=>!q.dead).length<=1)won=true
+    }
   }else{
     p.darts.push(label);
     if(CRICKET.includes(sector))for(let m=0;m<mult;m++){
@@ -1094,7 +1115,9 @@ function next(){
     gainMana(p,FANTASY.manaPerVolley);
   }
   resetVolley(p);
-  cur=(cur+1)%players.length;const q=players[cur];resetVolley(q);
+  cur=(cur+1)%players.length;
+  if(mode==='killer')for(let k=0;k<players.length&&players[cur].dead;k++)cur=(cur+1)%players.length;
+  const q=players[cur];resetVolley(q);
   if(isFantasy()){
     q.immune=false;q.targeted=false;q.famGot=false;
     if(gapToLeader(q)>FANTASY.catchUpGap){gainMana(q,FANTASY.catchUpMana);toast(q.name+' : +'+FANTASY.catchUpMana+' mana de rattrapage')}
@@ -1108,11 +1131,11 @@ function upd(){
   $('banner').textContent=man?'Pause retrait : la cible est ignorée. Touchez « Reprendre » pour continuer.':'Volée terminée : retirez vos fléchettes, puis touchez « Joueur suivant » (ou le bouton de la cible).';
   $('bLock').textContent=man?'Reprendre':locked?'Volée terminée':'Pause retrait';$('bLock').classList.toggle('on',lk);
   $('pls').innerHTML=players.map((p,i)=>{
-    const f=profiles[p.pid],meta=f?(f.wins||0)+' victoire'+((f.wins||0)>1?'s':'')+' sur '+(f.gamesPlayed||0):'Invité';
+    const f=profiles[p.pid],meta=mode==='killer'?'Son numéro : '+p.kn:f?(f.wins||0)+' victoire'+((f.wins||0)>1?'s':'')+' sur '+(f.gamesPlayed||0):'Invité';
     const left=dartLimit(p)-p.darts.length,fin=isX01()&&i===cur&&!locked&&!over&&left>0&&!($('dIn').checked&&p.score>=(mode==='501'?501:301))&&p.score<=180?finish(p.score,Math.min(left,3),$('dOut').checked):null;
     const J=isFantasy()&&p.job?JOB[p.job]:null;
-    return'<div class="pl'+(i===cur?' act':'')+'" data-i="'+i+'" style="--pc:'+COL[i%COL.length].c+'"><div class="who">'+avatar(f,48)+(J?jobIcon(J,48):'')+'<div><div class="pn">'+esc(p.name)+'</div><div class="pm">'+(J?esc(J.name)+' · ':'')+meta+'</div>'+(fin?'<div class="pm" style="color:var(--a);font-weight:700">Finish : '+fin.join(' · ')+'</div>':'')+'</div></div>'+
-    '<div class="ps">'+(mode==='clock'?(p.score>20?'Fini':'Vise '+p.score):p.score)+'</div>'+
+    return'<div class="pl'+(i===cur?' act':'')+(p.dead?' dead':'')+'" data-i="'+i+'" style="--pc:'+COL[i%COL.length].c+'"><div class="who">'+avatar(f,48)+(J?jobIcon(J,48):'')+'<div><div class="pn">'+esc(p.name)+'</div><div class="pm">'+(J?esc(J.name)+' · ':'')+meta+'</div>'+(fin?'<div class="pm" style="color:var(--a);font-weight:700">Finish : '+fin.join(' · ')+'</div>':'')+'</div></div>'+
+    '<div class="ps">'+(mode==='clock'?(p.score>20?'Fini':'Vise '+p.score):mode==='killer'?(p.dead?'Éliminé':p.score+' ♥'):p.score)+'</div>'+
     '<div class="darts">'+p.darts.map(d=>'<span>'+esc(d)+'</span>').join('')+'</div>'+
     '<button class="rm" data-rm="'+i+'">Retirer</button>'+(J?fxBlock(p,i,J):'')+'</div>'
   }).join('');
@@ -1248,7 +1271,7 @@ $('nReload').onclick=async()=>{
 $('mPlayers').onclick=()=>{renderPlayers();$('pMsg').textContent='';$('dPlayers').showModal();pull().then(renderPlayers)};
 
 // ---------- Nouvelle partie ----------
-const syncStartDlg=()=>{const m=$('gMode').value;$('x01opt').style.display=Array.of('501','301','fantasy').includes(m)?'block':'none';$('pick').classList.toggle('fan',m==='fantasy')};
+const syncStartDlg=()=>{const m=$('gMode').value;$('x01opt').style.display=Array.of('501','301','fantasy').includes(m)?'block':'none';$('pick').classList.toggle('fan',m==='fantasy');$('killopt').style.display=m==='killer'?'block':'none'};
 $('mStart').onclick=async()=>{
   const lj=load('bsh_last_jobs',{});
   $('pick').innerHTML=live().map((id,i)=>'<div class="chk"><input type="checkbox" id="pk'+i+'" value="'+esc(id)+'" checked><label for="pk'+i+'">'+avatar(profiles[id],32)+esc(profiles[id].name)+'</label>'+
@@ -1463,7 +1486,27 @@ function markerList(){
   players.forEach(function(q){if(q.familiar)add(q.familiar,MK_DRAW)});
   return out
 }
+// Killer : numéro de chaque joueur allumé en continu à sa couleur ; à chaque perte de vie, ses vies s'allument autour de la cible
+var RING=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5],killFx=null,killTimer=null;
+function killShow(k){
+  var dur=k.hp<=0?3500:3200,t0=Date.now()+1300;   // on laisse d'abord finir l'éclair du coup
+  killFx={i:k.v,hp:k.hp,from:t0,until:t0+dur};
+  hintSchedule(1300);clearTimeout(killTimer);killTimer=setTimeout(function(){killFx=null;hintSchedule(50)},1300+dur+80)
+}
+function killerTargets(){
+  if(!ledOn||!activeService||!players.length||!$('game').classList.contains('on')||over)return[];
+  var res=[],now=Date.now();
+  if(killFx&&now>=killFx.from&&now<killFx.until){
+    var rgb=playerLedRgb(killFx.i);
+    if(killFx.hp<=0)RING.forEach(function(n){res.push({sector:n,rgb:rgb})});                       // éliminé : toute la cible
+    else for(var k=0;k<killFx.hp&&k<20;k++)res.push({sector:RING[k],rgb:rgb});                      // 1 case allumée par point de vie restant
+    return res
+  }
+  players.forEach(function(q,i){if(!q.dead&&q.kn)res.push({sector:q.kn,rgb:playerLedRgb(i)})});
+  return res
+}
 function hintTargets(){
+  if(mode==='killer')return killerTargets();
   if(!ledOn||!activeService||!players.length)return[];
   if(!$('game').classList.contains('on')||over||locked||man)return[];
   var p=players[cur];if(!p)return[];
@@ -1612,16 +1655,18 @@ upd=function(){
 };
 var _hit=hit;
 hit=function(label,sector){
+  killEv=null;
   _hit.apply(this,arguments);
+  if(killEv){var ke=killEv;killEv=null;killShow(ke)}
   hintSchedule(sector===25?2000:1400)   // on laisse finir l'animation du coup avant d'afficher la cible suivante
 };
 var _cast=castSkill;
 castSkill=async function(){var r=await _cast.apply(this,arguments);hintSchedule(300);return r};   // un tirage s'affiche aussitôt sur la cible
 var _leave=leave;
-leave=function(){hintClear();lastCur=-1;document.body.classList.remove('ingame');return _leave.apply(this,arguments)};
+leave=function(){killFx=null;hintClear();lastCur=-1;document.body.classList.remove('ingame');return _leave.apply(this,arguments)};
 var _start=startGame;
 startGame=function(){
-  hintClear();lastCur=-1;
+  killFx=null;hintClear();lastCur=-1;
   var r=_start.apply(this,arguments);
   var cols=players.map(function(p,i){return playerCol(p,i).toLowerCase()});
   if(new Set(cols).size<cols.length)toast('Attention : deux joueurs ont la même couleur.');
