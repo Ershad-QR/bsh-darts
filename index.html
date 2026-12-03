@@ -1476,18 +1476,31 @@ function target(t){
   return m?{sector:+m[2],mult:m[1]==='T'?3:m[1]==='D'?2:1}:null
 }
 
-var hintMode=LS('bsh_hint_mode2',{m:'steady'}).m; // steady : allumage persistant | long : allumage prolongé renvoyé régulièrement | repeat : clignotement renvoyé en boucle
-var HINT_LABEL={steady:'fixe (persistant)',long:'fixe (prolongé)',repeat:'clignotant'};
+var hintMode=LS('bsh_hint_mode3',{m:'fixed'}).m; // steady : allumage persistant | long : allumage prolongé renvoyé régulièrement | repeat : clignotement renvoyé en boucle
+var HINT_LABEL={fixed:'fixe · format de l\'appli (20 octets)',steady:'fixe (persistant)',long:'fixe (prolongé)',repeat:'clignotant'};
 function hintEvery(){return hintMode==='steady'?6000:hintMode==='long'?2500:1400}
+function guideIdx(){var c=hexRgb((profiles[players[cur]&&players[cur].pid]||{}).color);return c&&palIdx(c)===4?8:4}   // vert comme le Cricket officiel, cyan si le joueur est déjà vert
 function hintRgb(){var c=hexRgb((profiles[players[cur]&&players[cur].pid]||{}).color);return c&&c[0]>200&&c[1]>200&&c[2]>200?[0,200,255]:[255,255,255]} // blanc, sauf si le joueur a une couleur blanche
-var hintOn=LS('bsh_hint',{on:true}).on,hintTimer=null,hintDelay=null,hintKey='',lastCur=-1;
+var _ledOff0=ledOff;ledOff=function(){hintKey='';return _ledOff0.apply(this,arguments)};
+var hintOn=LS('bsh_hint',{on:true}).on,hintTimer=null,hintDelay=null,hintKey='',hintLit=false,lastCur=-1;
+// Format « numéros » de l'application officielle (mode Cricket, Half-It…) : 20 octets, un par numéro de 1 à 20.
+// 0 = éteint, 1 à 8 = couleur de la palette (1 rouge · 2 orange · 3 jaune · 4 vert · 5 bleu · 6 violet · 7 rose · 8 cyan). La lumière reste fixe.
+var PALN=[null,[255,0,0],[255,110,0],[255,230,0],[0,255,0],[0,0,255],[170,0,255],[255,60,150],[0,255,255]];
+function palIdx(rgb){
+  var r=rgb[0]/255,g=rgb[1]/255,b=rgb[2]/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;
+  if(mx<.15)return 0;if(d/mx<.28)return 8;                       // blanc / gris : pas de blanc dans la palette → cyan
+  var h=d?(mx===r?((g-b)/d+6)%6:mx===g?(b-r)/d+2:(r-g)/d+4)*60:0;
+  return h<18||h>=340?1:h<42?2:h<72?3:h<165?4:h<200?8:h<255?5:h<300?6:7
+}
+function numsPacket(list){var a=new Array(20).fill(0);list.forEach(function(m){if(m.sector>=1&&m.sector<=20){var i=m.idx!=null?m.idx:palIdx(m.raw||m.rgb);if(i)a[m.sector-1]=i}});return a}
+window.BSH_palIdx=palIdx;window.BSH_numsPacket=numsPacket;window.BSH_hint={mode:function(){return hintMode}};
 // Numéros tirés au sort / maudits / familiers : allumés en continu sur la cible, dans une couleur fixe
 var MK_DRAW=[255,150,0],MK_CURSE=[190,0,255];   // orange = numéro à viser (Archer, Charge, Familier) · violet = numéro maudit (Rage)
 function markerList(){
   var out=[],seen={},p=players[cur];
-  function add(n,rgb){if(n>=1&&n<=25&&!seen[n]){seen[n]=1;out.push({sector:n,rgb:ledColor(rgb)})}}
-  if(p&&p.mods)p.mods.forEach(function(x){if(x.nums)x.nums.forEach(function(n){add(n,x.k==='curse'?MK_CURSE:MK_DRAW)})});
-  players.forEach(function(q){if(q.familiar)add(q.familiar,MK_DRAW)});
+  function add(n,rgb,ix){if(n>=1&&n<=25&&!seen[n]){seen[n]=1;out.push({sector:n,rgb:ledColor(rgb),idx:ix})}}
+  if(p&&p.mods)p.mods.forEach(function(x){if(x.nums)x.nums.forEach(function(n){add(n,x.k==='curse'?MK_CURSE:MK_DRAW,x.k==='curse'?6:2)})});
+  players.forEach(function(q){if(q.familiar)add(q.familiar,MK_DRAW,2)});
   return out
 }
 // Killer : numéro de chaque joueur allumé en continu à sa couleur ; à chaque perte de vie, ses vies s'allument autour de la cible
@@ -1501,12 +1514,12 @@ function killerTargets(){
   if(!ledOn||!activeService||!players.length||!$('game').classList.contains('on')||over)return[];
   var res=[],now=Date.now();
   if(killFx&&now>=killFx.from&&now<killFx.until){
-    var rgb=playerLedRgb(killFx.i);
-    if(killFx.hp<=0)RING.forEach(function(n){res.push({sector:n,rgb:rgb})});                       // éliminé : toute la cible
-    else for(var k=0;k<killFx.hp&&k<20;k++)res.push({sector:RING[k],rgb:rgb});                      // 1 case allumée par point de vie restant
+    var rgb=playerLedRgb(killFx.i),raw=hexRgb(playerCol(players[killFx.i],killFx.i))||[255,255,255];
+    if(killFx.hp<=0)RING.forEach(function(n){res.push({sector:n,rgb:rgb,raw:raw})});                       // éliminé : toute la cible
+    else for(var k=0;k<killFx.hp&&k<20;k++)res.push({sector:RING[k],rgb:rgb,raw:raw});                      // 1 case allumée par point de vie restant
     return res
   }
-  players.forEach(function(q,i){if(!q.dead&&q.kn)res.push({sector:q.kn,rgb:playerLedRgb(i)})});
+  players.forEach(function(q,i){if(!q.dead&&q.kn)res.push({sector:q.kn,rgb:playerLedRgb(i),raw:hexRgb(playerCol(q,i))||[255,255,255]})});
   return res
 }
 function hintTargets(){
@@ -1521,20 +1534,30 @@ function hintTargets(){
   if(left<=0||p.score>170||p.score<2)return res;
   if($('dIn').checked&&p.score>=(mode==='501'?501:301))return res;
   var fin=finish(p.score,Math.min(left,3),$('dOut').checked),t=fin&&fin.length?target(fin[0]):null;
-  if(t){res=res.filter(function(m){return m.sector!==t.sector});res.push({sector:t.sector,rgb:hintRgb()})}
+  if(t){res=res.filter(function(m){return m.sector!==t.sector});res.push({sector:t.sector,rgb:hintRgb(),idx:guideIdx()})}
   return res
 }
 function hintPacket(t){return led16(1,t.rgb||hintRgb(),LED_POS[t.sector],hintMode==='long'?0xFF:0x14,hintMode==='steady'?1:0)}
 function hintClear(){
   clearInterval(hintTimer);hintTimer=null;clearTimeout(hintDelay);hintDelay=null;
-  if(hintKey){hintKey='';if(activeService)ledOff()}
+  if(hintKey||hintLit){hintKey='';hintLit=false;if(activeService)ledOff()}
 }
 function hintApply(){
   hintDelay=null;
   var t=hintTargets();
   if(!t.length){hintClear();return}
+  if(hintMode==='fixed'){
+    var nums=t.filter(function(m){return m.sector>=1&&m.sector<=20}),bulls=t.filter(function(m){return m.sector===25});
+    var pk=numsPacket(nums),key='N'+pk.join('')+'|'+bulls.length+'#'+cur;
+    hintLit=true;
+    if(key!==hintKey){hintKey=key;sendLed(pk)}               // un seul paquet remplace tout l'affichage des numéros
+    bulls.forEach(function(m){sendLed(hintPacket(m))});     // le bull n'existe pas dans ce format : clignotant renvoyé
+    if(!hintTimer)hintTimer=setInterval(hintApply,bulls.length?1400:5000);
+    return
+  }
   var key=t.map(function(m){return m.sector+':'+m.rgb.join(',')}).join('|')+'#'+cur;
   if(key!==hintKey){ledOff();hintKey=key}
+  hintLit=true;
   t.forEach(function(m){sendLed(hintPacket(m))});
   if(!hintTimer)hintTimer=setInterval(hintApply,hintEvery()) // renvoie la commande : les cases restent allumées jusqu'à ce qu'elles soient touchées
 }
@@ -1592,7 +1615,8 @@ ledHit=function(sector,mult,ton){
   if(ton){sendLed(led16(0x17,[0,255,0],0x10,0x14,1));ledTimer=setTimeout(ledOff,2200);return}
   if(sector===25&&mult===2){sendLed(led16(0x11,[255,170,0],0x10,0x05,0,[255,0,0]));ledTimer=setTimeout(ledOff,1800);return}
   if(sector===25){sendLed(led16(0x17,[0,200,255],0x10,0x14,1));ledTimer=setTimeout(ledOff,1400);return}
-  if(sector>=1&&sector<=20)sendLed(led16(Math.min(3,Math.max(1,mult)),playerLedRgb(cur),LED_POS[sector],0x14,0))
+  if(sector>=1&&sector<=20)sendLed(led16(Math.min(3,Math.max(1,mult)),playerLedRgb(cur),LED_POS[sector],0x14,0));
+  hintKey=''   // l'éclair d'un coup peut effacer le numéro allumé : on le renvoie ensuite
 };
 function recolor(){
   document.querySelectorAll('#pls .pl').forEach(function(el){
@@ -1991,16 +2015,16 @@ mHint.onclick=function(){
   toast(hintOn?'Guide LED activé':'Guide LED désactivé')
 };
 updHint();
-var mHT=document.createElement('button');mHT.className='b';mHT.id='mHintTest';mHT.textContent='Tester le guide LED (20 en blanc)';
+var mHT=document.createElement('button');mHT.className='b';mHT.id='mHintTest';mHT.textContent='Tester le guide LED';
 var testLit=false;
 mHT.onclick=function(){
   if(!activeService){toast("Connectez d'abord la cible.");return}
-  if(!testLit){sendRawLed(hintPacket({sector:20}));testLit=true;toast('Le 20 doit s\'allumer en blanc, mode '+HINT_LABEL[hintMode]+'. Touchez à nouveau pour éteindre.')}
+  if(!testLit){if(hintMode==='fixed'){sendRawLed(numsPacket([{sector:20,idx:4},{sector:19,idx:1},{sector:18,idx:5},{sector:17,idx:3},{sector:16,idx:6}]));toast('Fixe attendu : 20 vert, 19 rouge, 18 bleu, 17 jaune, 16 violet. Touchez à nouveau pour éteindre.')}else{sendRawLed(hintPacket({sector:20}));toast('Le 20 doit s\'allumer en blanc, mode '+HINT_LABEL[hintMode]+'. Touchez à nouveau pour éteindre.')};testLit=true}
   else{ledOff();testLit=false;toast('Éteint')}
 };
 var mHM=document.createElement('button');mHM.className='b';mHM.id='mHintMode';
 function updHM(){mHM.textContent='Allumage du guide : '+HINT_LABEL[hintMode]}
-mHM.onclick=function(){hintMode=hintMode==='steady'?'long':hintMode==='long'?'repeat':'steady';try{localStorage.setItem('bsh_hint_mode2',JSON.stringify({m:hintMode}))}catch(e){}updHM();clearInterval(hintTimer);hintTimer=null;hintKey='';if(testLit){ledOff();testLit=false}hintSchedule(200);toast('Mode : '+HINT_LABEL[hintMode]+'. Testez avec « Tester le guide LED ».')};
+mHM.onclick=function(){hintMode=hintMode==='fixed'?'steady':hintMode==='steady'?'long':hintMode==='long'?'repeat':'fixed';try{localStorage.setItem('bsh_hint_mode3',JSON.stringify({m:hintMode}))}catch(e){}updHM();clearInterval(hintTimer);hintTimer=null;hintKey='';if(testLit){ledOff();testLit=false}hintSchedule(200);toast('Mode : '+HINT_LABEL[hintMode]+'. Testez avec « Tester le guide LED ».')};
 updHM();
 var mGitB=$('mGit'),mLogB=$('mLog');
 optMenu.appendChild(mGitB||document.createDocumentFragment());
@@ -2121,6 +2145,27 @@ var BT=[
  {id:'gatt',t:'Inventaire Bluetooth de la cible',d:'Liste les services et caractéristiques accessibles et lit celles qui le permettent (informations sur la cible).',
   runs:[{l:'▶ Lire',f:async function(){stage('Lecture…');var g=await gattInventory();bnAns().gatt=g;benchSave();stage('Lecture terminée');document.getElementById('bnDesc').textContent=g}}],fields:[]}
 ];
+
+function nums(f){var a=new Array(20).fill(0);f(a);return a}
+BT.unshift(
+ {id:'num20',t:'★ Numéros fixes (format de l\'appli officielle)',d:'Format trouvé dans l\'appli : 20 octets, un par numéro (de 1 à 20), valeur 0 = éteint ou 1 à 8 = couleur. Lance chaque essai, regarde si la lumière reste FIXE (sans clignoter) et note les couleurs.',
+  runs:[
+   {l:'▶ 20 en vert (valeur 4)',timed:true,f:async function(){await bclear();await bwrite(nums(function(a){a[19]=4}));stage('20 → vert ?')}},
+   {l:'▶ Palette 1 à 8 sur les numéros 1 à 8',timed:true,f:async function(){await bclear();await bwrite(nums(function(a){for(var i=0;i<8;i++)a[i]=i+1}));stage('numéros 1→8 = valeurs 1→8')}},
+   {l:'▶ Valeurs 9 à 16 sur les numéros 1 à 8',f:async function(){await bclear();await bwrite(nums(function(a){for(var i=0;i<8;i++)a[i]=i+9}));stage('numéros 1→8 = valeurs 9→16')}},
+   {l:'▶ Valeurs 17 à 24 sur les numéros 1 à 8',f:async function(){await bclear();await bwrite(nums(function(a){for(var i=0;i<8;i++)a[i]=i+17}));stage('numéros 1→8 = valeurs 17→24')}},
+   {l:'▶ Valeurs 0x80 à 0xFF (échantillon)',f:async function(){await bclear();await bwrite(nums(function(a){[0x10,0x20,0x40,0x80,0xA0,0xC0,0xE0,0xFF].forEach(function(v,i){a[i]=v})}));stage('numéros 1→8 = 0x10,0x20,0x40,0x80,0xA0,0xC0,0xE0,0xFF')}},
+   {l:'▶ Cricket : 20-19-18-17-16-15 en vert',timed:true,f:async function(){await bclear();await bwrite(nums(function(a){for(var n=15;n<=20;n++)a[n-1]=4}));stage('20 à 15 en vert, fixe ?')}},
+   {l:'▶ Tous les numéros, couleurs variées',timed:true,f:async function(){await bclear();await bwrite(nums(function(a){for(var i=0;i<20;i++)a[i]=1+i%8}))}},
+   {l:'■ Éteindre (20 zéros)',f:async function(){await bwrite(LED_CLEAR_NUMS);stage('20 zéros envoyés')}}],
+  fields:[
+   {k:'fix',l:'Les numéros restent-ils FIXES, sans clignoter ?',type:'choice',o:['Oui, fixes','Ils clignotent','Ils s\'éteignent seuls après quelques secondes','Rien ne s\'allume']},
+   {k:'pal',l:'Couleurs vues pour les valeurs 1 à 8, dans l\'ordre (ex. : rouge, orange, jaune, vert, bleu, violet, rose, cyan)',type:'text'},
+   {k:'pal2',l:'Couleurs pour 9–16 puis 17–24 (ou « rien », « comme avant »)',type:'text'},
+   {k:'zone',l:'Quelle zone du numéro s\'allume ? (simple, double, triple, tout le secteur…)',type:'text'},
+   {k:'n',l:'Remarques',type:'text'}]}
+);
+
 var RING_B=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
 async function gattInventory(){
   var o=[];
@@ -2136,6 +2181,41 @@ async function gattInventory(){
   return o.join('\n')
 }
 
+
+// ---- Série 2 : à la recherche d'une lumière FIXE (balayages automatiques, on touche un bouton au moment où on voit quelque chose) ----
+var benchAbort=false,benchCurLabel='';
+function autoTest(id,t,d,items,dwell,marks){
+  return{id:id,t:t,d:d,auto:true,marks:marks||['Fixe','Clignote','Animation','Autre'],
+    runs:[{l:'▶ Lancer le balayage automatique',f:async function(){
+      benchAbort=false;
+      for(var i=0;i<items.length&&!benchAbort;i++){
+        var it=items[i];benchCurLabel=it.l;stage(it.l+'  ('+(i+1)+'/'+items.length+')');
+        await bclear();await sleep(250);
+        if(it.f)await it.f();else{var ps=Array.isArray(it.p[0])?it.p:[it.p];for(var k=0;k<ps.length;k++)await bwrite(ps[k])}
+        if(it.dwell!==0)await sleep(it.dwell||dwell)
+      }
+      await bclear();benchCurLabel='';stage(benchAbort?'Arrêté':'Terminé')
+    }},{l:'■ Arrêter',stop:true,f:async function(){benchAbort=true}}],
+    fields:[{k:'marks',l:'Touche un bouton dès que tu vois quelque chose pendant le balayage (le code en cours est enregistré). Ce que tu ne signales pas = aucun effet.',type:'marks'},{k:'n',l:'Remarques',type:'text'}]}
+}
+function h2(n){return'0x'+('0'+n.toString(16)).slice(-2)}
+(function(){
+  var sg=[],i,j;
+  for(i=0;i<=0x1F;i++)sg.push({l:'cmd '+h2(i)+' · segment 20',p:led16(i,[0,255,0],LED_POS[20],0x14,1,[0,0,255])});
+  BT.push(autoTest('autoSeg','Balayage auto 0x00–0x1F sur le segment 20','Chaque commande est envoyée sur le 20 (vert, 2e couleur bleue, flag 1) pendant 2,6 s, dans l\'ordre. Dès que tu vois une lumière FIXE (qui ne clignote pas), touche « Fixe ». Compte environ 1 min 30. Le code en cours s\'affiche en grand.',sg,2600));
+  var sh=[];for(i=0x20;i<=0x3F;i++)sh.push({l:'cmd '+h2(i)+' · segment 20',p:led16(i,[0,255,0],LED_POS[20],0x14,1,[0,0,255])});
+  BT.push(autoTest('autoSeg2','Balayage auto 0x20–0x3F sur le segment 20','Suite du balayage précédent (codes 0x20 à 0x3F).',sh,2600));
+  var rg=[];for(i=0;i<=0x1F;i++)rg.push({l:'cmd '+h2(i)+' · anneau (pos 0x10)',p:led16(i,[0,255,255],0x10,0x14,1,[150,0,255])});
+  BT.push(autoTest('autoRing','Balayage auto 0x00–0x1F sur l\'anneau entier','Même balayage mais sur l\'anneau (position 0x10, cyan + violet).',rg,2600));
+  var c14=[];[[LED_POS[20],'seg 20'],[0x10,'anneau'],[0,'pos 0'],[1,'pos 1'],[2,'pos 2'],[0x3F,'pos 0x3f']].forEach(function(P){[1,0].forEach(function(fl){c14.push({l:'cmd 0x14 · '+P[1]+' · flag '+fl+' · orange',p:led16(0x14,[255,120,0],P[0],0x14,fl)})})});
+  BT.push(autoTest('cmd14','Commande 0x14 en couleur (celle qui éteint l\'anneau)','L\'application utilise 0x14 en noir pour éteindre l\'anneau. Ici elle est envoyée en orange avec différentes positions : peut-être une lumière fixe ?',c14,3500));
+  var f20=[];[1,2,3,4,5,8,0x10,0x20,0x40,0x7f,0x80,0xff].forEach(function(v){var a=new Array(20).fill(0);a[0]=v;f20.push({l:'20 octets · octet 0 = 0x'+v.toString(16),p:a})});
+  f20.push({l:'20 octets · tous à 1',p:new Array(20).fill(1)});f20.push({l:'20 octets · tous à 2',p:new Array(20).fill(2)});f20.push({l:'20 octets · tous à 0xff',p:new Array(20).fill(255)});
+  var m=new Array(20).fill(0);m[10]=255;f20.push({l:'20 octets · octet 10 = 0xff',p:m});
+  BT.push(autoTest('fmt20','Format 20 octets (celui qui éteint les numéros)','L\'application éteint les numéros avec 20 octets à zéro : peut-être un octet par numéro (couleur ou luminosité) ? On met des valeurs non nulles.',f20,3000,['Fixe','Clignote','Animation','Couleur visible','Autre']));
+  var rf=[];[0.8,1.2,1.6,2.0,2.5,3.0].forEach(function(s){rf.push({l:'renvoi toutes les '+s+' s',dwell:0,f:async function(){for(var r=0;r<Math.ceil(10/s)&&!benchAbort;r++){for(var k=0;k<4;k++)await bwrite(seg(RING_B[k],BC[BCN[k]]),0);await sleep(s*1000-4*15)}}}) });
+  BT.push(autoTest('refresh2','Renvoi rapide (pour imiter une lumière fixe)','4 segments (rouge, orange, jaune, vert) sont renvoyés en boucle pendant 10 s avec un intervalle de 0,8 s à 3 s. Indique ce que tu vois pour chaque intervalle.',rf,0,['Quasi fixe','Clignote','Éteint par moments']));
+})();
 var bnDlg=document.createElement('dialog');bnDlg.id='dBench';
 bnDlg.innerHTML='<h2>Banc d\'essai de la cible</h2>'+
  '<p class="pm">Tests guidés pour comprendre tout ce que la cible sait faire. Lance chaque test, observe la cible, réponds, puis à la fin touche « Rapport » et colle-le dans la conversation.</p>'+
@@ -2162,6 +2242,11 @@ function bnRender(){
     if(fl.type==='choice'){
       var c=document.createElement('div');c.className='ch';
       fl.o.forEach(function(o){var b=document.createElement('button');b.type='button';b.className='b'+(a[fl.k]===o?' on':'');b.textContent=o;b.onclick=function(){a[fl.k]=o;benchSave();c.querySelectorAll('.b').forEach(function(x){x.classList.toggle('on',x===b)})};c.appendChild(b)});w.appendChild(c)
+    }else if(fl.type==='marks'){
+      a.marks=a.marks||[];var mw=document.createElement('div');mw.className='ch';
+      var cnt=document.createElement('div');cnt.className='pm';cnt.textContent=a.marks.length+' repère(s) enregistré(s)';
+      (T.marks||[]).forEach(function(o){var b=document.createElement('button');b.type='button';b.className='b';b.textContent=o;b.style.minHeight='56px';b.onclick=function(){a.marks.push({l:benchCurLabel||'(hors balayage)',m:o});benchSave();cnt.textContent=a.marks.length+' repère(s) · dernier : '+(benchCurLabel||'?')+' → '+o};mw.appendChild(b)});
+      var un=document.createElement('button');un.type='button';un.className='b';un.textContent='Annuler le dernier';un.onclick=function(){a.marks.pop();benchSave();cnt.textContent=a.marks.length+' repère(s)'};mw.appendChild(un);w.appendChild(mw);w.appendChild(cnt)
     }else if(fl.type==='tiles'){
       var tl=document.createElement('div');tl.className='tl';a[fl.k]=a[fl.k]||{};
       BCN.forEach(function(n){var b=document.createElement('button');b.type='button';var st=function(){var v=a[fl.k][n];b.textContent=n+(v?' '+v:'');b.style.background='rgb('+BC[n].join(',')+')';b.style.color=(BC[n][0]+BC[n][1]>400)?'#000':'#fff';b.style.borderColor=v==='✗'?'#f00':v==='✓'?'#0f0':''};st();b.onclick=function(){var v=a[fl.k][n];a[fl.k][n]=!v?'✓':v==='✓'?'✗':'';benchSave();st()};tl.appendChild(b)});w.appendChild(tl)
@@ -2199,6 +2284,7 @@ function bnSweep(T,a){
   paint();stage('0x'+('0'+cur.toString(16)).slice(-2)+' (appuie sur « Renvoyer »)')
 }
 async function bnRun(T,r,i){
+  if(r.stop){benchAbort=true;return}
   if(!activeService){toast('Connectez d\'abord la cible.');return}
   if(benchRunning){toast('Un essai est déjà en cours.');return}
   benchRunning=true;clearInterval(benchTick);
@@ -2230,7 +2316,8 @@ function bnReport(){
     if(!a){L.push('  (non fait)');return}
     if(a.t)Object.keys(a.t).forEach(function(k){L.push('  durée « '+k+' » : '+a.t[k])});
     (T.fields||[]).forEach(function(f){
-      var v=a[f.k];if(f.type==='tiles'){var bad=[],ok=[];BCN.forEach(function(n){if(v&&v[n]==='✓')ok.push(n);if(v&&v[n]==='✗')bad.push(n)});L.push('  '+f.l+' : fidèles = '+(ok.join(', ')||'-')+' | différentes = '+(bad.join(', ')||'-'))}
+      var v=a[f.k];if(f.type==='marks'){var g={};(v||[]).forEach(function(r){(g[r.l]=g[r.l]||[]).push(r.m)});var ks=Object.keys(g);L.push('  Repères ('+(v||[]).length+') :'+(ks.length?'':' aucun'));ks.forEach(function(k){L.push('    '+k+' : '+g[k].join(', '))});return}
+      if(f.type==='tiles'){var bad=[],ok=[];BCN.forEach(function(n){if(v&&v[n]==='✓')ok.push(n);if(v&&v[n]==='✗')bad.push(n)});L.push('  '+f.l+' : fidèles = '+(ok.join(', ')||'-')+' | différentes = '+(bad.join(', ')||'-'))}
       else if(v!=null&&v!=='')L.push('  '+f.l+' : '+v)
     });
     if(a.s){var ks=Object.keys(a.s).sort(function(x,y){return x-y});L.push('  Codes renseignés :');ks.forEach(function(k){var e=a.s[k];L.push('    0x'+('0'+(+k).toString(16)).slice(-2)+' : '+(e.r||'?')+(e.n?' ('+e.n+')':''))})}
