@@ -64,7 +64,8 @@ pre{background:var(--bg);padding:10px;border-radius:6px;font-size:.75rem;max-hei
 .mana .bar{flex:1;height:8px;margin:0}.mana .bar i{background:#7c8cff}.mana b{color:var(--t)}
 .mb{font:inherit;font-weight:700;width:32px;height:30px;border:1px solid var(--l);border-radius:5px;background:var(--bg);color:var(--t);cursor:pointer;flex:none}
 .chips{display:flex;flex-wrap:wrap;gap:5px}.chips span{font-size:.78rem;border:1px solid var(--l);border-radius:10px;padding:1px 8px}
-.chips .draw{border-color:var(--a);color:var(--a);font-weight:700;font-size:1rem}
+.chips .draw{border-color:var(--a);color:var(--a);font-weight:800;font-size:1.9rem;line-height:1.1;padding:4px 14px}
+.pm .kn{font-size:2.4rem;font-weight:800;line-height:1;color:var(--pc);vertical-align:-3px;margin-left:4px}
 .sks{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.sks .b{padding:8px 4px;font-size:.88rem;line-height:1.15}
 .sks .b small{display:block;color:var(--m);font-weight:500;font-size:.75rem}.sks .b.ult{border-color:var(--a)}.sks .b.off{opacity:.4}
 .jr{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--l)}
@@ -124,7 +125,7 @@ pre{background:var(--bg);padding:10px;border-radius:6px;font-size:.75rem;max-hei
   <div id="x01opt"><label class="chk"><input type="checkbox" id="dIn"> Double in</label><label class="chk"><input type="checkbox" id="dOut"> Double out</label></div>
   <div id="killopt" style="display:none"><label for="kLives">Points de vie de chaque joueur</label><select id="kLives"><option>3</option><option>5</option><option>7</option><option>10</option></select>
     <label for="kShuffle">Les numéros changent</label><select id="kShuffle"><option value="volee">À chaque tour de joueur</option><option value="table">À chaque tour de table</option><option value="jamais">Jamais</option></select>
-    <p class="pm" style="margin:6px 0 0">Chaque joueur reçoit un numéro (allumé à sa couleur sur la cible). Toucher le numéro d'un adversaire lui retire 1 vie (×2 en double, ×3 en triple). Le dernier en vie gagne.</p></div>
+    <p class="pm" style="margin:6px 0 0">Chaque joueur reçoit un numéro (allumé à sa couleur sur la cible). Toucher le numéro d'un adversaire lui retire 1 vie (×2 en double, ×3 en triple) ; toucher le sien te soigne de la même façon, dans la limite de tes vies de départ. Le dernier en vie gagne.</p></div>
   <h3>Joueurs (dans l'ordre de passage)</h3>
   <div id="pick" style="max-height:200px;overflow:auto"></div>
   <div class="row" style="margin-top:14px"><button class="b p" id="gGo">Lancer</button><button class="b" data-x>Retour</button></div>
@@ -421,8 +422,20 @@ async function linkOnce(device,label){
   char.removeEventListener('characteristicvaluechanged',onBleData);
   char.addEventListener('characteristicvaluechanged',onBleData);
   log('Activation des notifications…');
+  // Sur certains Android, la promesse de startNotifications() ne se résout jamais alors que la cible a bien confirmé l'activation
+  // et envoie déjà ses messages (vu dans les journaux Bluetooth du téléphone). On considère donc l'activation réussie
+  // dès qu'un message de la cible arrive, ou si la liaison est toujours établie après le délai.
+  let gotData=null;
+  const firstData=new Promise(res=>{gotData=()=>res('message de la cible')});
+  char.addEventListener('characteristicvaluechanged',gotData);
   const st=char.startNotifications();st.catch(()=>{});
-  await withTimeout(st,8000,'activation des notifications');
+  try{
+    const how=await withTimeout(Promise.race([st.then(()=>'confirmation'),firstData]),isAndroid?5000:8000,'activation des notifications');
+    log('Notifications actives ('+how+')');
+  }catch(e){
+    if(device.gatt.connected&&e.name==='TimeoutError'){log('Notifications : pas de confirmation, on continue (liaison toujours établie)')}
+    else throw e
+  }finally{char.removeEventListener('characteristicvaluechanged',gotData)}
   bleDev=device;bleChar=char;activeService=service;wc=null;
   rxBuf='';rxReadyAt=Date.now()+2000;
   setBle(true);keepAwake(true);
@@ -770,7 +783,7 @@ function ghLabel(){$('ghState').textContent=ghc.owner&&ghc.repo&&ghc.token?ghc.o
 let killEv=null,killShuffle='volee';
 let mode='501',players=[],cur=0,hist=[],locked=false,man=false,over=false,lastIds=[],selNum=20,editing=false,pendingWin=-1;
 const isX01=()=>mode==='501'||mode==='301'||mode==='fantasy';
-const fresh=(id,job)=>{const f=profiles[id];return{name:f.name,pid:id,kn:0,dead:false,score:mode==='501'?501:(mode==='301'||mode==='fantasy')?301:mode==='clock'?1:mode==='killer'?(+$('kLives').value||5):0,ts:0,darts:[],turn:0,cr:{},st:{pts:0,d:0,t:0,b:0},
+const fresh=(id,job)=>{const f=profiles[id];return{name:f.name,pid:id,kn:0,maxHp:mode==='killer'?(+$('kLives').value||5):0,dead:false,score:mode==='501'?501:(mode==='301'||mode==='fantasy')?301:mode==='clock'?1:mode==='killer'?(+$('kLives').value||5):0,ts:0,darts:[],turn:0,cr:{},st:{pts:0,d:0,t:0,b:0},
   job:mode==='fantasy'?(job||JOBS.at(0).id):null,mana:FANTASY.startMana,ult:false,cast:false,shield:null,immune:false,targeted:false,familiar:null,famGot:false,bonusPending:false,vol:[],mods:[],extra:0,rempart:false,furie:0,capLeft:null}};
 let lastJobs={};
 
@@ -1069,6 +1082,12 @@ function hit(label,sector,mult){
       if(v.score<=0){v.dead=true;v.score=0;ann=' '+spoken(v)+' est éliminé !';notes.push(v.name+' éliminé')}
       else ann=' '+spoken(v)+' perd '+d+' vie'+(d>1?'s':'')+' !';
       if(players.filter(q=>!q.dead).length<=1)won=true
+      killEv.m=em
+    }else if(sector>=1&&sector<=20&&sector===p.kn&&!p.dead){
+      // tirer dans son propre numéro soigne (×2 / ×3 selon double / triple), sans dépasser les points de vie de départ
+      const mx=p.maxHp||(+$('kLives').value||5),d=Math.min(em,Math.max(0,mx-p.score));
+      if(d>0){p.score+=d;notes.push(p.name+' +'+d+' ♥');killEv={v:cur,hp:p.score,m:em,heal:true};ann=' '+spoken(p)+' récupère '+d+' vie'+(d>1?'s':'')+' !'}
+      else notes.push('déjà au maximum de vies')
     }
   }else{
     p.darts.push(label);
@@ -1169,7 +1188,7 @@ function upd(){
   $('banner').textContent=man?'Pause retrait : la cible est ignorée. Touchez « Reprendre » pour continuer.':'Volée terminée : retirez vos fléchettes, puis touchez « Joueur suivant » (ou le bouton de la cible).';
   $('bLock').textContent=man?'Reprendre':locked?'Volée terminée':'Pause retrait';$('bLock').classList.toggle('on',lk);
   $('pls').innerHTML=players.map((p,i)=>{
-    const f=profiles[p.pid],meta=mode==='killer'?'Son numéro : '+p.kn:f?(f.wins||0)+' victoire'+((f.wins||0)>1?'s':'')+' sur '+(f.gamesPlayed||0):'Invité';
+    const f=profiles[p.pid],meta=mode==='killer'?'Son numéro : <b class="kn">'+p.kn+'</b>':f?(f.wins||0)+' victoire'+((f.wins||0)>1?'s':'')+' sur '+(f.gamesPlayed||0):'Invité';
     const left=dartLimit(p)-p.darts.length,fin=isX01()&&i===cur&&!locked&&!over&&left>0&&!($('dIn').checked&&p.score>=(mode==='501'?501:301))&&p.score<=180?finish(p.score,Math.min(left,3),$('dOut').checked):null;
     const J=isFantasy()&&p.job?JOB[p.job]:null;
     return'<div class="pl'+(i===cur?' act':'')+(p.dead?' dead':'')+'" data-i="'+i+'" style="--pc:'+COL[i%COL.length].c+'"><div class="who">'+avatar(f,48)+(J?jobIcon(J,48):'')+'<div><div class="pn">'+esc(p.name)+'</div><div class="pm">'+(J?esc(J.name)+' · ':'')+meta+'</div>'+(fin?'<div class="pm" style="color:var(--a);font-weight:700">Finish : '+fin.join(' · ')+'</div>':'')+'</div></div>'+
@@ -1540,20 +1559,35 @@ function markerList(){
 // Killer : numéro de chaque joueur allumé en continu à sa couleur ; à chaque perte de vie, ses vies s'allument autour de la cible
 var RING=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5],killFx=null,killTimer=null;
 function killShow(k){
-  var dur=k.hp<=0?3500:3200,t0=Date.now()+1300;   // on laisse d'abord finir l'éclair du coup
+  var dur=1500,wait=k.m===3?1300:k.m===2?1000:800,t0=Date.now()+wait;   // on laisse d'abord finir l'éclair du coup (1, 3 ou 5 clignotements)
   killFx={i:k.v,hp:k.hp,from:t0,until:t0+dur};
-  hintSchedule(1300);clearTimeout(killTimer);killTimer=setTimeout(function(){killFx=null;hintSchedule(50)},1300+dur+80)
+  hintSchedule(wait);clearTimeout(killTimer);killTimer=setTimeout(function(){killFx=null;hintSchedule(50)},wait+dur+80)
 }
+// Les numéros de la cible n'ont que 8 couleurs : en Killer, chaque joueur reçoit une couleur différente (sa préférée si elle est libre, sinon la plus proche libre)
+function killIdxs(){
+  var raws=players.map(function(q,i){return hexRgb(playerCol(q,i))||[255,255,255]}),used={},res=players.map(function(){return 0});
+  players.forEach(function(q,i){var k=palIdx(raws[i])||4;if(!used[k]){used[k]=1;res[i]=k}});
+  players.forEach(function(q,i){
+    if(res[i])return;
+    var best=0,bd=1e9;
+    for(var k=1;k<=8;k++){if(used[k])continue;var c=PALN[k],d=Math.pow(c[0]-raws[i][0],2)+Math.pow(c[1]-raws[i][1],2)+Math.pow(c[2]-raws[i][2],2);if(d<bd){bd=d;best=k}}
+    if(best){used[best]=1;res[i]=best}else res[i]=palIdx(raws[i])||4     // plus de 8 joueurs : doublons inévitables
+  });
+  return res
+}
+function killIdx(i){return killIdxs()[i]||4}
+window.BSH_killIdxs=killIdxs;window.BSH_killFx=function(){return killFx};
 function killerTargets(){
   if(!ledOn||!activeService||!players.length||!$('game').classList.contains('on')||over)return[];
   var res=[],now=Date.now();
   if(killFx&&now>=killFx.from&&now<killFx.until){
-    var rgb=playerLedRgb(killFx.i),raw=hexRgb(playerCol(players[killFx.i],killFx.i))||[255,255,255];
-    if(killFx.hp<=0)RING.forEach(function(n){res.push({sector:n,rgb:rgb,raw:raw})});                       // éliminé : toute la cible
-    else for(var k=0;k<killFx.hp&&k<20;k++)res.push({sector:RING[k],rgb:rgb,raw:raw});                      // 1 case allumée par point de vie restant
+    var ix=killIdx(killFx.i),rgb=PALN[ix],raw=rgb;
+    if(killFx.hp<=0)RING.forEach(function(n){res.push({sector:n,rgb:rgb,raw:raw,idx:ix})});                       // éliminé : toute la cible
+    else for(var k=0;k<killFx.hp&&k<20;k++)res.push({sector:RING[k],rgb:rgb,raw:raw,idx:ix});                      // 1 case allumée par point de vie restant
     return res
   }
-  players.forEach(function(q,i){if(!q.dead&&q.kn)res.push({sector:q.kn,rgb:playerLedRgb(i),raw:hexRgb(playerCol(q,i))||[255,255,255]})});
+  var ids=killIdxs();
+  players.forEach(function(q,i){if(!q.dead&&q.kn)res.push({sector:q.kn,rgb:PALN[ids[i]],raw:PALN[ids[i]],idx:ids[i]})});
   return res
 }
 function hintTargets(){
@@ -1632,7 +1666,8 @@ if(wideMQ.addEventListener)wideMQ.addEventListener('change',function(){if($('gam
 // =====================================================================
 // 3. Couleurs des joueurs (palette synchronisée avec les LED de la cible)
 // =====================================================================
-var PAL=['#e0483e','#f08a24','#e0c526','#8bd04a','#2fb37a','#33b8c4','#4a90d9','#7c6cf0','#b36ad9','#e060a8'];
+var PAL=['#e0483e','#f08a24','#e0c526','#8bd04a','#2fb37a','#33b8c4','#4a90d9','#7c6cf0','#b36ad9','#e060a8',
+         '#b3203a','#a8652a','#1f7a3a','#7fd3f2','#2b4bd6','#d81b8a','#7fe6c0','#f4907c','#c9d63a','#9aa3ad'];
 function hexRgb(h){var m=/^#?([0-9a-f]{6})$/i.exec(h||'');if(!m)return null;var n=parseInt(m[1],16);return[n>>16&255,n>>8&255,n&255]}
 function playerCol(p,i){var f=p&&profiles[p.pid];return(f&&f.color)||COL[i%COL.length].c}
 // Les LED de la cible rendent mal les couleurs de l'écran : une couleur « rouge écran » (224,72,62) paraît rose.
@@ -1641,7 +1676,7 @@ function ledColor(rgb){
   var g=rgb.map(function(v){return 255*Math.pow(v/255,2)}),m=Math.max.apply(null,g)||1;
   return g.map(function(v){var o=Math.round(v*255/m);return o<14?0:o})
 }
-function playerLedRgb(i){var p=players[i];return ledColor(hexRgb(playerCol(p,i))||[255,255,255])}
+function playerLedRgb(i){var p=players[i];if(mode==='killer'&&players.length)return PALN[killIdx(i)];return ledColor(hexRgb(playerCol(p,i))||[255,255,255])}
 window.BSH_playerLedRgb=playerLedRgb;window.BSH_ledColor=ledColor;
 // La LED du numéro touché reprend la couleur choisie pour le joueur
 ledHit=function(sector,mult,ton){
@@ -1654,7 +1689,7 @@ ledHit=function(sector,mult,ton){
 };
 function recolor(){
   document.querySelectorAll('#pls .pl').forEach(function(el){
-    var i=+el.dataset.i,p=players[i];if(p)el.style.setProperty('--pc',playerCol(p,i))
+    var i=+el.dataset.i,p=players[i];if(p)el.style.setProperty('--pc',mode==='killer'?'rgb('+PALN[killIdx(i)].join(',')+')':playerCol(p,i))
   })
 }
 
@@ -1720,7 +1755,7 @@ var _hit=hit;
 hit=function(label,sector){
   killEv=null;
   _hit.apply(this,arguments);
-  if(killEv){var ke=killEv;killEv=null;killShow(ke)}
+  if(killEv){var ke=killEv;killEv=null;killShow(ke);return}
   hintSchedule(sector===25?2000:1400)   // on laisse finir l'animation du coup avant d'afficher la cible suivante
 };
 var _cast=castSkill;
