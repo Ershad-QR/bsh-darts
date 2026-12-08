@@ -125,7 +125,7 @@ pre{background:var(--bg);padding:10px;border-radius:6px;font-size:.75rem;max-hei
   <div id="x01opt"><label class="chk"><input type="checkbox" id="dIn"> Double in</label><label class="chk"><input type="checkbox" id="dOut"> Double out</label></div>
   <div id="killopt" style="display:none"><label for="kLives">Points de vie de chaque joueur</label><select id="kLives"><option>3</option><option>5</option><option>7</option><option>10</option></select>
     <label for="kShuffle">Les numéros changent</label><select id="kShuffle"><option value="volee">À chaque tour de joueur</option><option value="table">À chaque tour de table</option><option value="jamais">Jamais</option></select>
-    <p class="pm" style="margin:6px 0 0">Chaque joueur reçoit un numéro (allumé à sa couleur sur la cible). Toucher le numéro d'un adversaire lui retire 1 vie (×2 en double, ×3 en triple) ; toucher le sien te soigne de la même façon, dans la limite de tes vies de départ. Le dernier en vie gagne.</p></div>
+    <p class="pm" style="margin:6px 0 0">Chaque joueur reçoit un numéro (allumé à sa couleur sur la cible). Toucher le numéro d'un adversaire lui retire 1 vie (×2 en double, ×3 en triple) ; toucher le sien te soigne de la même façon (une seule fois par volée, dans la limite de tes vies de départ). Impossible de toucher le même adversaire deux fléchettes d'affilée : la 1re et la 3e, oui. Le dernier en vie gagne.</p></div>
   <h3>Joueurs (dans l'ordre de passage)</h3>
   <div id="pick" style="max-height:200px;overflow:auto"></div>
   <div class="row" style="margin-top:14px"><button class="b p" id="gGo">Lancer</button><button class="b" data-x>Retour</button></div>
@@ -1045,7 +1045,7 @@ function hit(label,sector,mult){
   hist.push(structuredClone({players,cur,locked,label,kind:'dart'}));
   const p=players[cur],dbl=mult===2,fan=isFantasy();
   let pts=sector*mult,em=mult,notes=[],post=[],ann='';
-  if(!p.darts.length)p.ts=p.score;
+  if(!p.darts.length){p.ts=p.score;p.kv=[]}
   p.st.d++;if(mult===3&&sector<25)p.st.t++;if(sector===25)p.st.b++;
   let won=false,bust=false;
 
@@ -1074,8 +1074,12 @@ function hit(label,sector,mult){
     if(sector===p.score){p.score++;if(p.score>20)won=true}
   }else if(mode==='killer'){
     p.darts.push(label);pts=0;
+    const kv=p.kv||(p.kv=[]),prev=kv.length?kv.at(-1):0,healed=kv.includes(p.kn);kv.push(sector);
     const v=sector>=1&&sector<=20?players.find(q=>q!==p&&!q.dead&&q.kn===sector):null;
-    if(v){
+    if(v&&prev===sector){
+      // pas deux fléchettes d'affilée sur le même joueur (1re et 3e fléchette : autorisé)
+      notes.push('pas deux fois de suite sur '+v.name);ann=' Pas deux fois de suite sur '+spoken(v)+' !'
+    }else if(v){
       const d=Math.min(em,v.score);v.score-=d;pts=d;
       notes.push(v.name+' −'+d+' ♥');
       killEv={v:players.indexOf(v),hp:v.score};
@@ -1083,8 +1087,10 @@ function hit(label,sector,mult){
       else ann=' '+spoken(v)+' perd '+d+' vie'+(d>1?'s':'')+' !';
       if(players.filter(q=>!q.dead).length<=1)won=true
       killEv.m=em
+    }else if(sector>=1&&sector<=20&&sector===p.kn&&!p.dead&&healed){
+      notes.push('soin déjà utilisé ce tour');ann=' Soin déjà utilisé ce tour.'
     }else if(sector>=1&&sector<=20&&sector===p.kn&&!p.dead){
-      // tirer dans son propre numéro soigne (×2 / ×3 selon double / triple), sans dépasser les points de vie de départ
+      // tirer dans son propre numéro soigne (×2 / ×3 selon double / triple), une seule fois par volée, sans dépasser les points de vie de départ
       const mx=p.maxHp||(+$('kLives').value||5),d=Math.min(em,Math.max(0,mx-p.score));
       if(d>0){p.score+=d;notes.push(p.name+' +'+d+' ♥');killEv={v:cur,hp:p.score,m:em,heal:true};ann=' '+spoken(p)+' récupère '+d+' vie'+(d>1?'s':'')+' !'}
       else notes.push('déjà au maximum de vies')
