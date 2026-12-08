@@ -125,7 +125,7 @@ pre{background:var(--bg);padding:10px;border-radius:6px;font-size:.75rem;max-hei
   <div id="x01opt"><label class="chk"><input type="checkbox" id="dIn"> Double in</label><label class="chk"><input type="checkbox" id="dOut"> Double out</label></div>
   <div id="killopt" style="display:none"><label for="kLives">Points de vie de chaque joueur</label><select id="kLives"><option>3</option><option>5</option><option>7</option><option>10</option></select>
     <label for="kShuffle">Les numéros changent</label><select id="kShuffle"><option value="volee">À chaque tour de joueur</option><option value="table">À chaque tour de table</option><option value="jamais">Jamais</option></select>
-    <p class="pm" style="margin:6px 0 0">Chaque joueur reçoit un numéro (allumé à sa couleur sur la cible). Toucher le numéro d'un adversaire lui retire 1 vie (×2 en double, ×3 en triple) ; toucher le sien te soigne de la même façon (une seule fois par volée, dans la limite de tes vies de départ). Impossible de toucher le même adversaire deux fléchettes d'affilée : la 1re et la 3e, oui. Le dernier en vie gagne.</p></div>
+    <p class="pm" style="margin:6px 0 0">Chaque joueur reçoit un numéro (allumé à sa couleur sur la cible). Toucher le numéro d'un adversaire lui retire 1 vie (×2 en double, ×3 en triple) ; toucher le sien te soigne de la même façon (une seule fois par volée, dans la limite de tes vies de départ). Impossible de toucher le même adversaire deux fléchettes d'affilée : la 1re et la 3e, oui. (règles v3) Le dernier en vie gagne.</p></div>
   <h3>Joueurs (dans l'ordre de passage)</h3>
   <div id="pick" style="max-height:200px;overflow:auto"></div>
   <div class="row" style="margin-top:14px"><button class="b p" id="gGo">Lancer</button><button class="b" data-x>Retour</button></div>
@@ -1078,7 +1078,7 @@ function hit(label,sector,mult){
     const v=sector>=1&&sector<=20?players.find(q=>q!==p&&!q.dead&&q.kn===sector):null;
     if(v&&prev===sector){
       // pas deux fléchettes d'affilée sur le même joueur (1re et 3e fléchette : autorisé)
-      notes.push('pas deux fois de suite sur '+v.name);ann=' Pas deux fois de suite sur '+spoken(v)+' !'
+      notes.push('pas deux fois de suite sur '+v.name);p.darts[p.darts.length-1]=label+' ⛔';toast('⛔ Pas deux fois de suite sur '+v.name);ann=' Pas deux fois de suite sur '+spoken(v)+' !'
     }else if(v){
       const d=Math.min(em,v.score);v.score-=d;pts=d;
       notes.push(v.name+' −'+d+' ♥');
@@ -1551,6 +1551,11 @@ function palIdx(rgb){
   var h=d?(mx===r?((g-b)/d+6)%6:mx===g?(b-r)/d+2:(r-g)/d+4)*60:0;
   return h<18||h>=340?1:h<42?2:h<72?3:h<165?4:h<200?8:h<255?5:h<300?6:7
 }
+// Calibration : la couleur réellement affichée par la cible pour chaque valeur du format 20 octets (1 à 16), saisie une fois pour toutes
+var CALC=[['rouge','#ff2020'],['orange','#ff7a00'],['jaune','#ffe600'],['citron','#b8ff00'],['vert','#00d020'],['turquoise','#00c9a0'],['cyan','#00e5ff'],['bleu','#2040ff'],['violet','#a020f0'],['magenta','#ff00ff'],['rose','#ff6fb0'],['blanc','#ffffff'],['marron','#8a4b1a']];
+var CAL=LS('bsh_palcal',{}),CALMAX=16;
+function calOf(k){var c=CAL[k];return c==='none'?null:hexRgb(c)||(k<=8?PALN[k]:null)}   // null = valeur inutilisable
+function calUsable(){var r=[];for(var k=1;k<=CALMAX;k++){var c=calOf(k);if(c)r.push(k)}return r}
 function numsPacket(list){var a=new Array(20).fill(0);list.forEach(function(m){if(m.sector>=1&&m.sector<=20){var i=m.idx!=null?m.idx:palIdx(m.raw||m.rgb);if(i)a[m.sector-1]=i}});return a}
 window.BSH_palIdx=palIdx;window.BSH_numsPacket=numsPacket;window.BSH_hint={mode:function(){return hintMode}};
 // Numéros tirés au sort / maudits / familiers : allumés en continu sur la cible, dans une couleur fixe
@@ -1571,33 +1576,34 @@ function killShow(k){
 }
 // Les numéros de la cible n'ont que 8 couleurs : en Killer, chaque joueur reçoit une couleur différente (sa préférée si elle est libre, sinon la plus proche libre)
 function killIdxs(){
-  var raws=players.map(function(q,i){return hexRgb(playerCol(q,i))||[255,255,255]}),used={},res=players.map(function(){return 0});
-  players.forEach(function(q,i){var k=palIdx(raws[i])||4;if(!used[k]){used[k]=1;res[i]=k}});
+  var raws=players.map(function(q,i){return ledColor(hexRgb(playerCol(q,i))||[255,255,255])}),used={},res=players.map(function(){return 0}),ks=calUsable();   // couleur corrigée comme pour les LED : le rouge d'écran redevient un rouge franc
+  function dist(k,r){var c=calOf(k);return Math.pow(c[0]-r[0],2)+Math.pow(c[1]-r[1],2)+Math.pow(c[2]-r[2],2)}
   players.forEach(function(q,i){
-    if(res[i])return;
     var best=0,bd=1e9;
-    for(var k=1;k<=8;k++){if(used[k])continue;var c=PALN[k],d=Math.pow(c[0]-raws[i][0],2)+Math.pow(c[1]-raws[i][1],2)+Math.pow(c[2]-raws[i][2],2);if(d<bd){bd=d;best=k}}
-    if(best){used[best]=1;res[i]=best}else res[i]=palIdx(raws[i])||4     // plus de 8 joueurs : doublons inévitables
+    ks.forEach(function(k){if(used[k])return;var d=dist(k,raws[i]);if(d<bd){bd=d;best=k}});
+    if(best){used[best]=1;res[i]=best}
   });
+  players.forEach(function(q,i){if(!res[i])res[i]=ks.length?ks[i%ks.length]:4});   // plus de joueurs que de couleurs : doublons inévitables
   return res
 }
 function killIdx(i){return killIdxs()[i]||4}
-window.BSH_killIdxs=killIdxs;window.BSH_killFx=function(){return killFx};
+window.BSH_killIdxs=killIdxs;window.BSH_cal=function(){return CAL};window.BSH_killFx=function(){return killFx};
 function killerTargets(){
   if(!ledOn||!activeService||!players.length||!$('game').classList.contains('on')||over)return[];
   var res=[],now=Date.now();
   if(killFx&&now>=killFx.from&&now<killFx.until){
-    var ix=killIdx(killFx.i),rgb=PALN[ix],raw=rgb;
+    var ix=killIdx(killFx.i),rgb=calOf(ix)||PALN[ix],raw=rgb;
     if(killFx.hp<=0)RING.forEach(function(n){res.push({sector:n,rgb:rgb,raw:raw,idx:ix})});                       // éliminé : toute la cible
     else for(var k=0;k<killFx.hp&&k<20;k++)res.push({sector:RING[k],rgb:rgb,raw:raw,idx:ix});                      // 1 case allumée par point de vie restant
     return res
   }
   var ids=killIdxs();
-  players.forEach(function(q,i){if(!q.dead&&q.kn)res.push({sector:q.kn,rgb:PALN[ids[i]],raw:PALN[ids[i]],idx:ids[i]})});
+  players.forEach(function(q,i){if(!q.dead&&q.kn)res.push({sector:q.kn,rgb:calOf(ids[i])||PALN[ids[i]],raw:calOf(ids[i])||PALN[ids[i]],idx:ids[i]})});
   return res
 }
+var calOn=false;
 function hintTargets(){
-  if(benchOn)return[];
+  if(benchOn||calOn)return[];
   if(mode==='killer')return killerTargets();
   if(!ledOn||!activeService||!players.length)return[];
   if(!$('game').classList.contains('on')||over||locked||man)return[];
@@ -1682,7 +1688,7 @@ function ledColor(rgb){
   var g=rgb.map(function(v){return 255*Math.pow(v/255,2)}),m=Math.max.apply(null,g)||1;
   return g.map(function(v){var o=Math.round(v*255/m);return o<14?0:o})
 }
-function playerLedRgb(i){var p=players[i];if(mode==='killer'&&players.length)return PALN[killIdx(i)];return ledColor(hexRgb(playerCol(p,i))||[255,255,255])}
+function playerLedRgb(i){var p=players[i];if(mode==='killer'&&players.length)return calOf(killIdx(i))||PALN[killIdx(i)];return ledColor(hexRgb(playerCol(p,i))||[255,255,255])}
 window.BSH_playerLedRgb=playerLedRgb;window.BSH_ledColor=ledColor;
 // La LED du numéro touché reprend la couleur choisie pour le joueur
 ledHit=function(sector,mult,ton){
@@ -1695,7 +1701,7 @@ ledHit=function(sector,mult,ton){
 };
 function recolor(){
   document.querySelectorAll('#pls .pl').forEach(function(el){
-    var i=+el.dataset.i,p=players[i];if(p)el.style.setProperty('--pc',mode==='killer'?'rgb('+PALN[killIdx(i)].join(',')+')':playerCol(p,i))
+    var i=+el.dataset.i,p=players[i];if(p)el.style.setProperty('--pc',mode==='killer'?'rgb('+(calOf(killIdx(i))||PALN[killIdx(i)]).join(',')+')':playerCol(p,i))
   })
 }
 
@@ -1750,6 +1756,34 @@ $('plist').addEventListener('click',function(e){
   var b=e.target.closest('[data-col]');if(!b)return;
   var row=b.closest('.pr');if(row)openColor(row.dataset.id)
 });
+
+// Fenêtre de calibration des couleurs de la cible
+var calDlg=document.createElement('dialog');calDlg.id='dCal';
+calDlg.innerHTML='<h2>Couleurs de la cible</h2><p class="pm">1. Touchez « Allumer les 16 valeurs » : le numéro 1 de la cible prend la valeur 1, le 2 la valeur 2… jusqu\'au 16 (les numéros 17 à 20 restent éteints). 2. Pour chaque numéro, choisissez la couleur que vous voyez réellement. « Inutilisable » = éteint ou identique à une autre : cette valeur ne sera pas donnée aux joueurs.</p>'+
+ '<div class="row"><button class="b p" id="calOn" type="button">Allumer les 16 valeurs</button><button class="b" id="calOff" type="button">Éteindre</button></div><div id="calRows"></div>'+
+ '<div class="row" style="margin-top:12px"><button class="b" id="calReset" type="button">Valeurs par défaut</button><button class="b p" id="calClose" type="button">Terminé</button></div>';
+document.body.appendChild(calDlg);
+function calRender(){
+  var h='';for(var k=1;k<=CALMAX;k++){
+    var cur=CAL[k]==='none'?'none':CAL[k]||(k<=8?'#'+PALN[k].map(function(v){return('0'+v.toString(16)).slice(-2)}).join(''):'none');
+    h+='<div class="row" style="align-items:center;margin:4px 0"><span style="min-width:104px">Numéro '+k+'</span><select data-k="'+k+'" style="flex:1"><option value="none"'+(cur==='none'?' selected':'')+'>Inutilisable</option>'+
+      CALC.map(function(c){return'<option value="'+c[1]+'"'+(cur===c[1]?' selected':'')+'>'+c[0]+'</option>'}).join('')+'</select><span style="width:26px;height:26px;border-radius:50%;border:1px solid var(--l);background:'+(cur==='none'?'transparent':cur)+'"></span></div>'
+  }
+  calDlg.querySelector('#calRows').innerHTML=h
+}
+function calLight(){var a=new Array(20).fill(0);for(var k=1;k<=CALMAX&&k<=20;k++)a[k-1]=k;if(!activeService){toast('Connectez d\'abord la cible');return}calOn=true;hintClear();sendLed(a)}
+calDlg.addEventListener('change',function(ev){var k=ev.target.dataset&&ev.target.dataset.k;if(!k)return;CAL[k]=ev.target.value;try{localStorage.setItem('bsh_palcal',JSON.stringify(CAL))}catch(x){}calRender()});
+calDlg.querySelector('#calOn').onclick=calLight;
+calDlg.querySelector('#calOff').onclick=function(){if(activeService)sendLed(new Array(20).fill(0))};
+calDlg.querySelector('#calReset').onclick=function(){CAL={};try{localStorage.removeItem('bsh_palcal')}catch(x){}calRender()};
+calDlg.querySelector('#calClose').onclick=function(){calDlg.close()};
+calDlg.addEventListener('close',function(){calOn=false;if(activeService)sendLed(new Array(20).fill(0));if(typeof upd==='function'&&$('game').classList.contains('on'))upd();hintSchedule(300)});
+(function(){
+  var ko=$('killopt');if(!ko)return;
+  var b=document.createElement('button');b.type='button';b.className='b';b.textContent='Calibrer les couleurs de la cible';b.style.marginTop='8px';
+  b.onclick=function(){calRender();calDlg.showModal()};ko.appendChild(b);
+})();
+window.BSH_calUsable=calUsable;
 
 // Hooks sur l'état de la partie
 var _upd=upd;
